@@ -1,0 +1,178 @@
+# Obra Torta
+
+Simulador de canteiro de obras em 3D para navegador, com física rígida de verdade
+(Rapier) e pegada cartoon. Nesta primeira entrega o canteiro tem **duas máquinas
+dirigíveis**: um caminhão basculante e uma escavadeira hidráulica. Todas as juntas
+têm limite de força: se você abusar, a peça **arrebenta e cai**.
+
+- Motor diesel com ignição, combustível e pressão hidráulica;
+- suspensão com mola/amortecedor nas quatro rodas do caminhão;
+- caçamba basculante motorizada e lança/braço/caçamba com giro da torre;
+- terreno ondulado gerado por semente e rochas para empilhar e bater;
+- controles de toque (celular) e teclado/mouse (desktop);
+- todo o texto em português do Brasil, em um único arquivo.
+
+> Escopo desta rodada: **Etapas 0 e 1** (ver `docs/SPEC.md`). Terra escavável,
+> partículas, contratos, catálogo, reputação, engrenagens e multiplayer estão
+> fora desta entrega e descritos em `docs/ROADMAP.md`.
+
+## Requisitos
+
+- Node.js 20 ou superior (testado com Node 22);
+- navegador moderno com WebAssembly e WebGL2 (Chrome/Edge/Firefox/Safari atuais).
+
+## Instalar e rodar
+
+```bash
+npm install
+npm run dev
+```
+
+O Vite sobe em `http://localhost:5173`. Para jogar no computador é isso: abra o
+endereço, clique na tela uma vez (o navegador só entrega teclado depois de um
+primeiro clique) e comece pela ignição (`I`).
+
+### No celular, pela mesma rede Wi-Fi
+
+O servidor já está configurado para escutar em todas as interfaces
+(`server.host = true` no `vite.config.ts`), então basta:
+
+```bash
+npm run dev -- --host
+```
+
+O terminal mostra duas linhas, por exemplo:
+
+```
+➜  Local:   http://localhost:5173/
+➜  Network: http://192.168.0.23:5173/
+```
+
+1. Deixe o computador e o celular na **mesma rede Wi-Fi**;
+2. abra no celular o endereço de **Network** (o `192.168.x.x:5173`);
+3. gire o aparelho para **paisagem** — em pé o jogo mostra o aviso
+   “Gire o celular para jogar” e congela a entrada.
+
+Se o endereço de rede não abrir, quase sempre é o firewall do computador
+bloqueando a porta 5173 (ou uma rede de convidados que isola os dispositivos).
+
+> Já na versão publicada (HTTPS), o link de preview do Arena também funciona: o
+> `vite.config.ts` libera os domínios `*.e2b.app` em `server.allowedHosts`.
+
+## Build de produção
+
+```bash
+npm run build     # gera dist/ (HTML + JS + CSS, sem dependências externas)
+npm run preview   # serve dist/ em http://localhost:4173 para conferir
+```
+
+`dist/` é estático e autocontido (o WASM do Rapier vem embutido no bundle).
+
+- **Netlify:** *Add new site → Import from Git*, comando `npm run build`,
+  diretório de publicação `dist`.
+- **Vercel:** *Add New Project*, *Framework preset* = Vite, e o resto é
+  automático (`npm run build`, saída `dist`).
+
+## Controles
+
+### Teclado e mouse (desktop)
+
+| Ação | Tecla |
+| --- | --- |
+| Acelerar / ré | `W` `S` (ou `↑` `↓`) |
+| Esterçar | `A` `D` (ou `←` `→`) |
+| Freio de serviço | `Espaço` |
+| Lança (sobe/desce) | `R` / `F` |
+| Braço (dobra/estica) | `T` / `G` |
+| Caçamba (enche/despeja) | `Y` / `H` |
+| Giro da torre | `Q` / `E` |
+| Basculante (sobe/desce) | `V` / `B` |
+| Ignição | `I` |
+| Rebocar / consertar máquina ativa | `X` |
+| Seguir máquina (liga/desliga) | `C` |
+| Visão de cabine | `Z` |
+| Menu | `Esc` |
+| Painel de debug | `F3` ou `` ` `` |
+| Órbita da câmera | arrastar com o mouse |
+| Zoom | roda do mouse |
+
+As teclas ficam em `src/input/bindings.ts` e já são gravadas no save; a tela de
+remapeamento é a próxima rodada (ver `docs/ROADMAP.md`).
+
+### Toque (celular, paisagem)
+
+- **joystick virtual à esquerda**: acelerar/ré e esterço;
+- **painel à direita**: lança, braço, caçamba e giro (escavadeira) ou subir/descer
+  a caçamba (caminhão) — botões grandes, alvo mínimo de 44 px;
+- **botões de sistema**: ignição, rebocar, menu e troca de máquina;
+- **arrastar a cena** gira a câmera; **pinça de dois dedos** dá zoom;
+- **“Seguir máquina”** e **“Visão de cabine”** ficam no canto superior da tela.
+
+## Estrutura do projeto
+
+```
+src/
+  core/      rng, detecção de celular/qualidade, laço fixo, eventos, estado do jogo
+  physics/   mundo Rapier, grupos de colisão, monitor de esforço/ruptura de juntas
+  render/    renderizador, céu/nuvens, câmera orbital, formas básicas, paleta
+  world/     terreno com semente (malha + heightfield) e rochas dinâmicas
+  machines/  base comum, caminhão, escavadeira, motor diesel, pistões visuais
+  input/     mapa de teclas, teclado, controles de toque
+  ui/        HUD, menu, painel de debug, tela de carregamento, aviso de paisagem
+  save/      localStorage (qualidade, teclas, dinheiro inicial)
+  i18n/      todo o texto do jogo (pt-BR)
+scripts/
+  physics-check.ts   bancada de física em Node (simula o mundo de verdade)
+  world-smoke.ts     terreno/colisor/rochas/céu/câmera sem WebGL
+  ui-smoke.ts        teste de fumaça da interface em jsdom
+  i18n-check.ts      confere se todo texto usado existe em pt-BR.ts
+  dom-env.ts         ambiente de navegador mínimo para os testes de interface
+docs/
+  SPEC.md    especificação completa
+  ROADMAP.md etapas 2 a 5 e itens adiados
+  TESTES.md  checklist de testes e como rodar a bancada
+```
+
+O estado do jogo (`core/gameState.ts`) não conhece Three.js: a renderização
+apenas copia a transformação dos corpos do Rapier para as malhas. Isso é o que
+mantém a porta aberta para rede/multiplayer mais adiante.
+
+## Verificações automáticas (sem navegador)
+
+Quatro bancadas rodam em Node, sem abrir o jogo:
+
+```bash
+npm run check          # roda as quatro em sequência (76 verificações)
+npm run check:physics  # 21 verificações de física (simulação real a 60 Hz)
+npm run check:world    # 25 verificações de terreno, rochas, céu e câmera
+npm run check:ui       # 30 verificações de interface/entrada/save (jsdom)
+npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
+```
+
+A bancada de física monta o **mesmo** mundo do jogo (mesmas classes, mesmo
+terreno, mesmo monitor de juntas), roda o simulador e mede: assentamento,
+aceleração, frenagem, esterço, basculante, giro da torre, lança/braço/caçamba,
+combustível, pressão hidráulica, esforço das juntas, ruptura por impacto e
+estabilidade numérica. Sai com código 1 se algo falhar (dá para usar em CI).
+
+Resultados da última execução, com os números medidos, estão em
+`docs/TESTES.md` — junto com o checklist manual de desktop e de celular e a
+explicação de como a força das juntas é estimada.
+
+## Limitações conhecidas
+
+- **Não houve teste em aparelho real.** O que foi executado está listado em
+  `docs/TESTES.md`; desempenho em celular é estimativa, não medição.
+- O bundle tem ~4,9 MB (1,8 MB gzip) porque o WASM do Rapier vai embutido num
+  único arquivo — é o primeiro carregamento, depois fica em cache.
+- A força de reação das juntas é **estimada** (o Rapier 0.21 não expõe esse
+  valor); a fórmula e o erro esperado estão documentados em `docs/TESTES.md`.
+- O terreno é sólido: não se escava terra nesta etapa.
+- A câmera de cabine é um ponto de vista fixo no assento, sem interiores
+  modelados.
+
+## Licenças
+
+Código do projeto sob MIT. Dependências: Three.js (MIT), Rapier
+(Apache-2.0), Vite (MIT). Nenhum nome, arte, nível ou texto foi copiado de outro
+jogo; formas são primitivas desenhadas em código e a identidade visual é própria.
