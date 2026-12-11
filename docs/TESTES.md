@@ -382,6 +382,12 @@ recomendação registrada é manter o preset baixa no celular.
 
 Instalado por Safari → Compartilhar → **Adicionar à Tela de Início** (ver README).
 
+Endereço de teste: **https://pauloandresouza888-pixel.github.io/Plan/** (Pages com
+*Source: GitHub Actions*). A entrega dos arquivos já foi conferida em 11/12/2026:
+a página responde com o shell do jogo ("Obra Torta"), e `manifest.webmanifest` e
+`sw.js` são servidos a partir de `/Plan/`. O que **não** foi feito é abrir o link
+num iPhone de verdade — é exatamente o que os itens abaixo cobrem.
+
 | # | Item | Marca |
 | --- | --- | --- |
 | 1 | O ícone aparece na tela inicial com a arte da concha e o nome "Obra Torta" | ⏳ |

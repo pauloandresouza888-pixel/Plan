@@ -101,6 +101,11 @@ O link público é publicado pelo GitHub Pages a cada push (workflow
 — esse endereço não expira junto com a sessão, então é o que vale para instalar no
 celular.
 
+No repositório, o Pages precisa estar em **Settings → Pages → Source: GitHub
+Actions** (e não "Deploy from a branch", que publicaria o código-fonte, não o
+jogo). Com isso o commit vai para o ar em ~30 s; `index.html`,
+`manifest.webmanifest` e `sw.js` são regravados pelo job "Publicar".
+
 Para rodar localmente (Safari exige HTTPS para instalar; em `localhost` o iPhone
 não alcança):
 
