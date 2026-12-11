@@ -30,6 +30,7 @@ export type ActionId =
   | 'tow'
   | 'follow'
   | 'cabin'
+  | 'switchMachine'
   | 'debug';
 
 export type Bindings = Record<ActionId, string[]>;
@@ -56,6 +57,8 @@ export const DEFAULT_BINDINGS: Bindings = {
   tow: ['KeyX'],
   follow: ['KeyC'],
   cabin: ['KeyZ'],
+  // Tab troca entre caminhão e escavadeira (também há botão "Trocar" no toque).
+  switchMachine: ['Tab'],
   debug: ['F3', 'Backquote'],
 };
 
@@ -81,6 +84,7 @@ export const BINDING_LABELS: Record<ActionId, string> = {
   tow: 'X',
   follow: 'C',
   cabin: 'Z',
+  switchMachine: 'Tab',
   debug: 'F3 / `',
 };
 
@@ -91,6 +95,7 @@ export const EDGE_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   'tow',
   'follow',
   'cabin',
+  'switchMachine',
   'debug',
 ]);
 

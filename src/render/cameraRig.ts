@@ -32,6 +32,7 @@ export class CameraRig {
   private readonly pitchQuat = new THREE.Quaternion();
   private readonly pitchEuler = new THREE.Euler();
   private cabinPitch = 0;
+  private snapRequest = false;
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {}
 
@@ -67,9 +68,16 @@ export class CameraRig {
     this.targetRadius = MathUtils.clamp(this.targetRadius * factor, MIN_RADIUS, MAX_RADIUS);
   }
 
+  /** Pula direto para o alvo no próximo update (usado ao trocar de máquina). */
+  snap(): void {
+    this.snapRequest = true;
+  }
+
   /** Atualiza alvo e posição. Chamado a cada quadro (não a cada passo). */
   update(dt: number, focus: THREE.Vector3, cabinPos: THREE.Vector3, cabinQuat: THREE.Quaternion): void {
-    const lerp = 1 - Math.exp(-dt * (this.mode === 'orbit' ? 6 : 8));
+    const snap = this.snapRequest;
+    this.snapRequest = false;
+    const lerp = snap ? 1 : 1 - Math.exp(-dt * (this.mode === 'orbit' ? 6 : 8));
     this.focus.copy(focus);
     this.smoothFocus.lerp(this.focus, lerp);
     this.radius += (this.targetRadius - this.radius) * (1 - Math.exp(-dt * 8));
@@ -92,7 +100,7 @@ export class CameraRig {
       this.smoothFocus.y + this.radius * Math.cos(this.polar),
       this.smoothFocus.z + this.radius * sinPolar * Math.cos(this.azimuth),
     );
-    this.camera.position.lerp(this.desired, this.mode === 'follow' ? 0.25 : 0.4);
+    this.camera.position.lerp(this.desired, snap ? 1 : this.mode === 'follow' ? 0.25 : 0.4);
     this.tmpVec.copy(this.smoothFocus);
     this.camera.lookAt(this.tmpVec);
   }

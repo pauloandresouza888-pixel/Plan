@@ -185,8 +185,17 @@ async function main(): Promise<void> {
   check('Braço se move', Math.abs(excavator.armTipZ() - armZ0) > 0.1, `z da ponta ${armZ0.toFixed(2)} -> ${excavator.armTipZ().toFixed(2)} m`);
 
   const bucketAngle0 = excavator.bucketAngle();
-  step(120, undefined, controls({ bucket: 1 }));
-  check('Caçamba gira', Math.abs(excavator.bucketAngle() - bucketAngle0) > 0.1, `${bucketAngle0.toFixed(2)} -> ${excavator.bucketAngle().toFixed(2)} rad`);
+  // A concha é uma casca aberta e relativamente pesada: depois de levantar a
+  // lança e fechar o braço ela pode estar apoiada no chão, encostada no batente
+  // de cima (0,5 rad). O teste aciona então o sentido que tem folga, que é o
+  // que prova o movimento da junta.
+  const bucketDir = bucketAngle0 > 0.2 ? -1 : 1;
+  step(120, undefined, controls({ bucket: bucketDir }));
+  check(
+    'Caçamba gira',
+    Math.abs(excavator.bucketAngle() - bucketAngle0) > 0.1,
+    `${bucketAngle0.toFixed(2)} -> ${excavator.bucketAngle().toFixed(2)} rad (sentido ${bucketDir > 0 ? '+' : '-'})`,
+  );
 
   console.log('\n=== MOTOR: COMBUSTÍVEL E PRESSÃO ===');
   truck.engine.toggleIgnition(); // desliga

@@ -17,7 +17,8 @@ import type { EventBus } from '../core/events';
 import type { MachineState } from '../core/gameState';
 import type { Terrain } from '../world/terrain';
 import { DieselEngine } from './dieselEngine';
-import { Machine, type MachineControls, type MachineSpawn } from './machine';
+import { Machine, type DigTool, type MachineControls, type MachineSpawn } from './machine';
+import { SOIL_CONFIG } from '../config/terra';
 import { Piston } from './piston';
 import { COLORS } from '../render/palette';
 import { meshBox, meshCylinder, place } from '../render/shapes';
@@ -35,6 +36,13 @@ const SLEW_SPEED = 1.25;
 const BASE_CENTER_Y = 0.47; // centro da base já assentado no chão
 const UPPER_OFFSET = 1.28; // altura da torre acima do centro da base
 
+// Caçamba como concha aberta (medidas em metros, espaço local da peça).
+const BUCKET_HALF_X = 0.55;
+const BUCKET_HALF_Y = 0.45;
+const BUCKET_HALF_Z = 0.45;
+const BUCKET_WALL = 0.06;
+const BUCKET_FLOOR = 0.12;
+
 const local = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
 export class Excavator extends Machine {
@@ -49,6 +57,7 @@ export class Excavator extends Machine {
   private bucketJoint!: ImpulseJoint;
   private readonly terrain: Terrain;
   private readonly pistons: Piston[] = [];
+  private readonly toolList: DigTool[] = [];
   private readonly pa1 = new THREE.Vector3();
   private readonly pa2 = new THREE.Vector3();
   private readonly pa3 = new THREE.Vector3();
@@ -267,19 +276,45 @@ export class Excavator extends Machine {
         .setLinearDamping(0.05),
     );
     this.bucket = bucket;
-    this.physics.createCollider(
-      RAPIER.ColliderDesc.cuboid(0.55, 0.5, 0.45)
-        .setDensity(200)
-        .setFriction(0.9)
-        .setCollisionGroups(group),
-      bucket,
-    );
+    // A caçamba é uma **concha aberta** (fundo, duas laterais e traseira), não
+    // uma caixa fechada: com caixa fechada a terra nasceria dentro de um corpo
+    // sólido e seria ejetada. Com a concha, a terra fica dentro e só cai quando
+    // a boca vira para baixo — que é justamente o gesto de despejar.
+    // Volume dos 4 colisores ≈ 0,275 m³; densidade 720 => ~198 kg (mesma massa
+    // de antes, para não mudar o equilíbrio medido na Etapa 1).
+    const wall = BUCKET_WALL;
+    const fx = BUCKET_HALF_X;
+    const fy = BUCKET_HALF_Y;
+    const fz = BUCKET_HALF_Z;
+    const bucketDensity = 720;
+    const bucketShapes: Array<{ desc: RAPIER.ColliderDesc; x: number; y: number; z: number }> = [
+      { desc: RAPIER.ColliderDesc.cuboid(fx, BUCKET_FLOOR / 2, fz), x: 0, y: -fy + BUCKET_FLOOR / 2, z: 0 },
+      { desc: RAPIER.ColliderDesc.cuboid(wall / 2, fy, fz), x: -fx + wall / 2, y: 0, z: 0 },
+      { desc: RAPIER.ColliderDesc.cuboid(wall / 2, fy, fz), x: fx - wall / 2, y: 0, z: 0 },
+      { desc: RAPIER.ColliderDesc.cuboid(fx, fy, wall / 2), x: 0, y: 0, z: fz - wall / 2 },
+    ];
+    for (const shape of bucketShapes) {
+      this.physics.createCollider(
+        shape.desc
+          .setTranslation(shape.x, shape.y, shape.z)
+          .setDensity(bucketDensity)
+          .setFriction(0.9)
+          .setCollisionGroups(group),
+        bucket,
+      );
+    }
     const bucketMat = this.newMaterial(COLORS.bucket);
     const bucketMesh = new THREE.Group();
-    place(meshBox(1.1, 0.9, 0.9, 0.08, bucketMat), bucketMesh, 0, 0, 0);
-    place(meshBox(1.06, 0.14, 0.16, 0.04, boomDark), bucketMesh, 0, -0.5, -0.42);
+    // Casca (visual) com as mesmas medidas dos colisores: dá para ver a terra
+    // dentro da concha.
+    place(meshBox(fx * 2, BUCKET_FLOOR, fz * 2, 0.03, bucketMat), bucketMesh, 0, -fy + BUCKET_FLOOR / 2, 0);
+    place(meshBox(wall, fy * 2, fz * 2, 0.02, bucketMat), bucketMesh, -fx + wall / 2, 0, 0);
+    place(meshBox(wall, fy * 2, fz * 2, 0.02, bucketMat), bucketMesh, fx - wall / 2, 0, 0);
+    place(meshBox(fx * 2, fy * 2, wall, 0.02, bucketMat), bucketMesh, 0, 0, fz - wall / 2);
+    // Borda de corte e dentes na boca da concha.
+    place(meshBox(fx * 2, 0.12, 0.12, 0.02, boomDark), bucketMesh, 0, -fy + 0.02, -fz + 0.05);
     for (let i = -1; i <= 1; i++) {
-      place(meshBox(0.14, 0.28, 0.14, 0.03, boomDark), bucketMesh, i * 0.32, -0.55, -0.55);
+      place(meshBox(0.14, 0.14, 0.16, 0.02, boomDark), bucketMesh, i * 0.32, -fy - 0.02, -fz - 0.03);
     }
     this.addPart({
       id: 'bucket',
@@ -359,6 +394,25 @@ export class Excavator extends Machine {
     const bucketPiston = new Piston(pistonBarrel, pistonRod, 0.8);
     this.group.add(boomPiston.object, armPiston.object, bucketPiston.object);
     this.pistons.push(boomPiston, armPiston, bucketPiston);
+
+    // Volume interno da concha (já com o recuo das paredes): é só isso que a
+    // terra escavável pode remover.
+    const margin = SOIL_CONFIG.bucketMargin;
+    this.toolList.length = 0;
+    this.toolList.push({
+      body: bucket,
+      // Interior: y de (-fy + fundo) até +fy; z da boca (-fz) até a traseira.
+      center: new THREE.Vector3(
+        0,
+        (-BUCKET_HALF_Y + BUCKET_FLOOR + BUCKET_HALF_Y) / 2,
+        (-BUCKET_HALF_Z + BUCKET_HALF_Z - BUCKET_WALL) / 2,
+      ),
+      half: new THREE.Vector3(
+        Math.max(0.1, BUCKET_HALF_X - BUCKET_WALL - margin),
+        Math.max(0.1, BUCKET_HALF_Y - BUCKET_FLOOR / 2 - margin),
+        Math.max(0.1, BUCKET_HALF_Z - BUCKET_WALL / 2 - margin),
+      ),
+    });
   }
 
   protected engineLoad(controls: MachineControls): number {
@@ -449,5 +503,10 @@ export class Excavator extends Machine {
 
   get bucketBody(): RigidBody {
     return this.bucket;
+  }
+
+  /** Caixa interna da concha: é o que a terra escavável enxerga. */
+  override get digTools(): readonly DigTool[] {
+    return this.toolList;
   }
 }

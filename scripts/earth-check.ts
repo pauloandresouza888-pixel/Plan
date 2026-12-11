@@ -1,0 +1,410 @@
+/**
+ * Testes da Etapa 2 (terra escavável) — Node puro, sem WebGL.
+ *
+ * São os nove testes obrigatórios do marco:
+ *  1. a concha só remove voxels que estão dentro do volume interno dela;
+ *  2. grão parado dentro do terreno vira voxel depois do tempo configurado;
+ *  3. voxel escavado volta a ser partícula (e escavar de novo gera partícula);
+ *  4. volume conservado em 2 % ao longo de 300 passos (escavar/despejar/assentar);
+ *  5. o número de partículas nunca passa do orçamento do preset;
+ *  6. torrão quebra acima do limite de impacto e não quebra abaixo;
+ *  7. nada de NaN nos corpos, no volume nem nos contadores;
+ *  8. reconstruções de chunk por quadro dentro do limite do preset;
+ *  9. nenhuma terra sai do mapa no uso normal (perda = 0).
+ *
+ * Além de passar/falhar, imprime os números reais medidos (tempo de passo com N
+ * partículas, orçamento recomendado, taxa de escavação, conversões).
+ *
+ * Roda com: npm run check:earth
+ */
+import * as THREE from 'three';
+import { RAPIER, Physics } from '../src/physics/physics';
+import { Terrain } from '../src/world/terrain';
+import { SoilSystem } from '../src/world/soil';
+import { SoilField } from '../src/world/soilField';
+import type { DigTool } from '../src/machines/machine';
+import { resolveQuality } from '../src/core/device';
+import { DEFAULT_SEED, Rng } from '../src/core/rng';
+import { SOIL_CONFIG } from '../src/config/terra';
+
+let failures = 0;
+function check(name: string, condition: boolean, detail: string): void {
+  const status = condition ? 'PASSOU' : 'FALHOU';
+  if (!condition) failures++;
+  console.log(`[${status}] ${name} — ${detail}`);
+}
+
+const DT = 1 / 60;
+const quality = resolveQuality('low', true);
+const scene = new THREE.Scene();
+const physics = new Physics();
+await physics.init();
+const terrain = new Terrain({ seed: DEFAULT_SEED, size: 64, cells: quality.terrainCells });
+const focus = new THREE.Vector3(0, 1, 0);
+
+interface Rig {
+  soil: SoilSystem;
+  toolBody: RAPIER.RigidBody;
+  tool: DigTool;
+}
+
+function makeRig(seed: number, x = 0, z = 0): Rig {
+  const soil = new SoilSystem(scene, physics, terrain, quality, new Rng(seed));
+  soil.build();
+  const toolBody = physics.createBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, 0, z));
+  const tool: DigTool = {
+    body: toolBody,
+    center: new THREE.Vector3(0, 0, 0),
+    half: new THREE.Vector3(0.4, 0.3, 0.4),
+  };
+  return { soil, toolBody, tool };
+}
+
+/** Avança `frames` passos. `place` posiciona a ferramenta a cada quadro. */
+function run(
+  rig: Rig,
+  frames: number,
+  place?: (frame: number) => { x: number; y: number; z: number } | null,
+  onFrame?: (frame: number) => void,
+): void {
+  for (let i = 0; i < frames; i++) {
+    const p = place ? place(i) : null;
+    if (p) rig.toolBody.setTranslation(p, true);
+    rig.soil.update(DT, focus, [rig.tool]);
+    physics.step();
+    if (onFrame) onFrame(i);
+  }
+}
+
+function park(rig: Rig): void {
+  rig.toolBody.setTranslation({ x: 0, y: 9, z: 0 }, true);
+}
+
+// ---------------------------------------------------------------- 1
+console.log('\n=== 1. ESCAVAÇÃO SÓ DENTRO DA CONCHA ===');
+{
+  const rig = makeRig(11);
+  const field = rig.soil.field;
+  const surface = field.surfaceY(0, 0);
+  const toolY = surface - 0.35;
+  rig.toolBody.setTranslation({ x: 0, y: toolY, z: 0 }, true);
+  const before = field.fill.slice();
+  run(rig, 90);
+
+  const half = rig.tool.half;
+  let removed = 0;
+  let outside = 0;
+  let worst = 0;
+  for (let i = 0; i < field.fill.length; i++) {
+    if (before[i] === 0 || field.fill[i] !== 0) continue;
+    removed++;
+    const localX = field.cellCenterX(field.cellX(i)) - 0;
+    const localY = field.cellCenterY(field.cellY(i)) - toolY;
+    const localZ = field.cellCenterZ(field.cellZ(i)) - 0;
+    const out = Math.max(
+      Math.abs(localX) - half.x,
+      Math.abs(localY) - half.y,
+      Math.abs(localZ) - half.z,
+    );
+    if (out > 1e-6) {
+      outside++;
+      worst = Math.max(worst, out);
+    }
+  }
+  const solidNeighbour = field.isSolid(
+    field.cellFromWorldX(1.1),
+    field.cellFromWorldY(surface - 0.35),
+    field.cellFromWorldZ(0),
+  );
+  check('A concha removeu voxels', removed > 0, `${removed} células removidas em 1,5 s`);
+  check(
+    'Nenhum voxel fora do volume interno foi removido',
+    outside === 0,
+    `${outside} fora (pior excesso ${worst.toFixed(3)} m) de ${removed} removidos`,
+  );
+  check('Terra em volta do buraco continua sólida', solidNeighbour, 'célula a 1,1 m do centro segue cheia');
+  const rate = rig.soil.stats.dugVolume / 1.5;
+  check(
+    'Taxa de escavação respeita o limite',
+    rate <= SOIL_CONFIG.digRate * 1.1,
+    `${rate.toFixed(3)} m³/s (limite ${SOIL_CONFIG.digRate} m³/s; ${rig.soil.stats.dugVolume.toFixed(3)} m³ em 1,5 s)`,
+  );
+  rig.soil.dispose();
+  physics.removeBody(rig.toolBody);
+}
+
+// ---------------------------------------------------------------- 2
+console.log('\n=== 2. GRÃO PARADO VIRA VOXEL ===');
+{
+  const rig = makeRig(22, 6, 6);
+  const field = rig.soil.field;
+  const particles = rig.soil.particles;
+  park(rig);
+  const surface = field.surfaceY(6, 6);
+  const radius = 0.09;
+  const grainVolume = (4 / 3) * Math.PI * radius ** 3;
+  const voxelsBefore = field.voxelVolume;
+  const spawned = particles.spawnGrain(6, surface + 0.2, 6, 0, 0, 0, radius);
+  run(rig, Math.ceil((SOIL_CONFIG.settleTime + 0.9) / DT));
+  const recovered = field.voxelVolume - voxelsBefore;
+  check('Grão de teste nasceu', spawned && particles.stats.spawned > 0, `raio ${radius} m, ${grainVolume.toFixed(5)} m³`);
+  check(
+    'Grão parado virou voxel no tempo configurado',
+    particles.grainCount === 0 && particles.stats.conversionsTotal > 0,
+    `${particles.grainCount} grãos restantes, ${particles.stats.conversionsTotal} conversões em ${(SOIL_CONFIG.settleTime + 0.9).toFixed(1)} s`,
+  );
+  check(
+    'Volume do grão voltou para a grade',
+    Math.abs(recovered - grainVolume) <= grainVolume * 0.1,
+    `recuperado ${recovered.toFixed(5)} m³ (esperado ${grainVolume.toFixed(5)} m³)`,
+  );
+  rig.soil.dispose();
+  physics.removeBody(rig.toolBody);
+}
+
+// ---------------------------------------------------------------- 3
+console.log('\n=== 3. VOXEL ESCAVADO VIRA PARTÍCULA DE NOVO ===');
+{
+  const rig = makeRig(33, -6, -6);
+  const field = rig.soil.field;
+  const particles = rig.soil.particles;
+  const surface = field.surfaceY(-6, -6);
+  rig.toolBody.setTranslation({ x: -6, y: surface - 0.3, z: -6 }, true);
+  run(rig, 45);
+  const firstDig = rig.soil.stats.dugVolume;
+  const firstGrains = particles.grainCount;
+
+  park(rig);
+  run(rig, Math.ceil((SOIL_CONFIG.settleTime + 3) / DT));
+  const afterSettle = particles.count;
+
+  // Mesma cava, 0,2 m mais fundo: come a terra que acabou de virar voxel.
+  rig.toolBody.setTranslation({ x: -6, y: surface - 0.5, z: -6 }, true);
+  run(rig, 45);
+  const secondGrains = particles.grainCount;
+  const secondDig = rig.soil.stats.dugVolume - firstDig;
+
+  check('Escavar produziu partículas', firstGrains > 0, `${firstGrains} partículas com ${firstDig.toFixed(3)} m³ escavados`);
+  let leftover = '';
+  for (let i = 0; i < particles.grainCount && i < 4; i++) {
+    const body = particles.grainBodyAt(i);
+    if (!body) continue;
+    const p = body.translation();
+    const v = body.linvel();
+    leftover += ` (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) v=${Math.hypot(v.x, v.y, v.z).toFixed(3)}`;
+  }
+  check(
+    'Partículas assentaram e voltaram a ser voxels',
+    afterSettle === 0 && particles.stats.conversionsTotal > 0,
+    `${afterSettle} partículas ativas, ${particles.stats.conversionsTotal} conversões${leftover}`,
+  );
+  check(
+    'Escavar a terra convertida gera partículas de novo',
+    secondGrains > 0 && secondDig > 0,
+    `${secondGrains} partículas novas, ${secondDig.toFixed(3)} m³ reescavados`,
+  );
+  rig.soil.dispose();
+  physics.removeBody(rig.toolBody);
+}
+
+// ---------------------------------------------------------------- 4 e 8
+console.log('\n=== 4 e 8. CONSERVAÇÃO EM 300 PASSOS E LIMITE DE RECONSTRUÇÃO ===');
+const main = makeRig(44, 0, 0);
+{
+  const field = main.soil.field;
+  const surface = field.surfaceY(0, 0);
+  const before = main.soil.volume();
+  const maxRebuilds = quality.level === 'low' ? 2 : 4;
+  let rebuildOverflow = 0;
+  let maxRebuilt = 0;
+  let maxDirty = 0;
+
+  const place = (frame: number) => {
+    if (frame < 130) {
+      // 130 quadros escavando em vaivém na superfície
+      return { x: Math.sin(frame * 0.05) * 1.1, y: surface - 0.2, z: Math.cos(frame * 0.04) * 0.7 };
+    }
+    // levanta a concha e deixa despejar/assentar
+    return { x: 0, y: 7, z: 0 };
+  };
+  run(main, 300, place, () => {
+    const rebuilt = main.soil.stats.rebuilt;
+    maxRebuilt = Math.max(maxRebuilt, rebuilt);
+    if (rebuilt > maxRebuilds) rebuildOverflow++;
+    maxDirty = Math.max(maxDirty, field.dirtyCount);
+  });
+  const after = main.soil.volume();
+  const error = Math.abs(after.total - before.total) / before.total;
+
+  check(
+    'Volume conservado em 2 % em 300 passos',
+    error <= 0.02,
+    `${before.total.toFixed(3)} -> ${after.total.toFixed(3)} m³ (erro ${(error * 100).toFixed(4)} %); ` +
+      `voxels ${after.voxels.toFixed(3)} / grãos ${after.grains.toFixed(3)} / torrões ${after.clods.toFixed(3)} / trânsito ${after.inTransit.toFixed(4)} (m³)`,
+  );
+  check(
+    'Reconstrução por quadro dentro do limite',
+    rebuildOverflow === 0,
+    `máx ${maxRebuilt} chunks/quadro (limite ${maxRebuilds}), pior fila ${maxDirty} sujos, ${main.soil.stats.rebuildMs.toFixed(2)} ms`,
+  );
+  check(
+    'Escavação cobriu a área do teste',
+    main.soil.stats.dugVolume > 0.4,
+    `${main.soil.stats.dugVolume.toFixed(3)} m³ em ${(300 * DT).toFixed(1)} s`,
+  );
+  console.log(
+    `  info: ${main.soil.stats.particles} partículas ativas (${main.soil.stats.grains} grãos, ${main.soil.stats.clods} torrões), ` +
+      `${main.soil.stats.conversionsTotal} conversões, ${main.soil.stats.breaksTotal} quebras de torrão, ` +
+      `perdas ${after.losses.toFixed(6)} m³`,
+  );
+}
+
+// ---------------------------------------------------------------- 6
+console.log('\n=== 6. QUEBRA DE TORRÃO ===');
+{
+  // Torrão recém-escavado: ainda não assentou, então dá para medir a quebra.
+  const rig = makeRig(66, 3, -3);
+  const surface = rig.soil.field.surfaceY(3, -3);
+  run(rig, 70, (f) => ({
+    x: 3 + Math.sin(f * 0.08) * 0.5,
+    y: surface - 0.3,
+    z: -3 + Math.cos(f * 0.07) * 0.4,
+  }));
+  const particles = rig.soil.particles;
+  check('Existem torrões para testar', particles.clodCount > 0, `${particles.clodCount} torrões após 70 quadros de escavação`);
+  park(rig);
+  const breaks0 = particles.stats.breaksTotal;
+  const volume0 = rig.soil.volume().total;
+  const gentleBody = particles.clodBodyAt(0);
+  if (gentleBody) {
+    // 0,3 m/s de variação fica muito abaixo do limite (3 m/s por passo).
+    gentleBody.setLinvel({ x: 0, y: -0.3, z: 0 }, true);
+    run(rig, 2);
+  }
+  const gentle = particles.stats.breaksTotal - breaks0;
+  const violentBody = particles.clodBodyAt(0);
+  if (violentBody) {
+    // 12 m/s (limitado a 6 m/s pelo teto de velocidade) passa com folga.
+    violentBody.setLinvel({ x: 0, y: -12, z: 0 }, true);
+    run(rig, 3);
+  }
+  const violent = particles.stats.breaksTotal - breaks0 - gentle;
+  const volume1 = rig.soil.volume().total;
+  check(
+    'Torrão não quebra abaixo do limite',
+    gentle === 0,
+    `${gentle} quebras com variação de 0,3 m/s por passo (limite ${SOIL_CONFIG.clodBreakSpeed} m/s)`,
+  );
+  check('Torrão quebra acima do limite', violent > 0, `${violent} quebras com variação de 6 m/s por passo`);
+  check(
+    'Quebra conserva volume',
+    Math.abs(volume1 - volume0) <= volume0 * 0.02,
+    `${volume0.toFixed(3)} -> ${volume1.toFixed(3)} m³`,
+  );
+  rig.soil.dispose();
+  physics.removeBody(rig.toolBody);
+}
+
+// ---------------------------------------------------------------- 5
+console.log('\n=== 5. ORÇAMENTO DE PARTÍCULAS ===');
+const heavy = makeRig(55, 10, 10);
+{
+  const particles = heavy.soil.particles;
+  const budget = SOIL_CONFIG.budget.low;
+  park(heavy);
+  let spawned = 0;
+  for (let i = 0; i < budget + 100; i++) {
+    const x = 10 + (Math.random() - 0.5) * 6;
+    const z = 10 + (Math.random() - 0.5) * 6;
+    if (particles.spawnGrain(x, 3.5 + Math.random() * 1.5, z, 0, 0, 0, 0.09)) spawned++;
+  }
+  let maxActive = 0;
+  let stepMs = 0;
+  let frames = 0;
+  run(heavy, 40, undefined, () => {
+    maxActive = Math.max(maxActive, particles.count);
+  });
+  // Mede o custo do passo com a carga de partículas do preset.
+  for (let i = 0; i < 60; i++) {
+    heavy.soil.update(DT, focus, []);
+    const t0 = performance.now();
+    physics.step();
+    stepMs += performance.now() - t0;
+    frames++;
+    maxActive = Math.max(maxActive, particles.count);
+  }
+  const avgMs = stepMs / frames;
+  check(
+    'Orçamento do preset nunca é ultrapassado',
+    maxActive <= budget,
+    `${spawned} grãos criados, pique ${maxActive} ativos, orçamento ${budget}, final ${particles.count}`,
+  );
+  console.log(
+    `  custo medido: ${avgMs.toFixed(2)} ms de física por passo com ${particles.count} partículas ` +
+      `(${(avgMs / Math.max(1, particles.count) * 1000).toFixed(1)} µs por partícula)`,
+  );
+  console.log(
+    `  orçamento recomendado para 60 Hz com física <= 8 ms: ` +
+      `${Math.max(SOIL_CONFIG.minBudget, Math.floor((8000 * Math.max(1, particles.count)) / (avgMs * 1000 * 6)))} partículas ` +
+      `(o jogo se auto-ajusta até o piso de ${SOIL_CONFIG.minBudget})`,
+  );
+}
+
+// ---------------------------------------------------------------- 7 e 9
+console.log('\n=== 7. SEM NaN E 9. PERDA ZERO ===');
+{
+  let bad = 0;
+  const numeric = (v: number) => Number.isFinite(v);
+  for (const rig of [main, heavy]) {
+    for (let i = 0; i < rig.soil.particles.grainCount; i++) {
+      const body = rig.soil.particles.grainBodyAt(i);
+      if (!body) continue;
+      const p = body.translation();
+      const v = body.linvel();
+      if (!numeric(p.x) || !numeric(p.y) || !numeric(p.z)) bad++;
+      if (!numeric(v.x) || !numeric(v.y) || !numeric(v.z)) bad++;
+    }
+    for (let i = 0; i < rig.soil.particles.clodCount; i++) {
+      const body = rig.soil.particles.clodBodyAt(i);
+      if (!body) continue;
+      const p = body.translation();
+      if (!numeric(p.x) || !numeric(p.y) || !numeric(p.z)) bad++;
+    }
+    const v = rig.soil.volume();
+    if (![v.total, v.voxels, v.grains, v.clods, v.inTransit].every(numeric)) bad++;
+    const s = rig.soil.stats;
+    if (![s.particles, s.grains, s.clods, s.dugVolume, s.losses, s.rebuilt].every(numeric)) bad++;
+  }
+  check('Nenhum NaN nos corpos, no volume e nos contadores', bad === 0, `${bad} valores inválidos`);
+
+  const lossesMain = main.soil.particles.stats;
+  const lossesHeavy = heavy.soil.particles.stats;
+  check(
+    'Nenhuma terra saiu do mapa no uso normal',
+    lossesMain.losses < 1e-6 && lossesHeavy.losses < 1e-6,
+    `perdas ${lossesMain.losses.toExponential(2)} m³ (mapa) e ${lossesHeavy.losses.toExponential(2)} m³ (orçamento), ` +
+      `fora do mapa ${lossesMain.lossesBounds.toExponential(2)}, sem espaço ${lossesMain.lossesNoRoom.toExponential(2)}`,
+  );
+}
+
+// ---------------------------------------------------------------- limites
+console.log('\n=== LIMITES DO MAPA ===');
+{
+  const field = main.soil.field;
+  const edge = field.areaSize / 2 - field.cellSize;
+  check(
+    'Bordas do quadrado sem terra',
+    field.surfaceY(field.areaSize / 2 + 0.5, 0) === field.originY &&
+      field.surfaceY(0, -field.areaSize / 2 - 0.5) === field.originY,
+    `fora do quadrado a superfície fica em ${field.originY} (vazio)`,
+  );
+  const spilled = main.soil.particles.stats.lossesBounds;
+  check('Terra despejada fica dentro do quadrado', spilled < 1e-6, `${edge.toFixed(2)} m da borda, ${spilled.toExponential(2)} m³ perdidos fora`);
+}
+
+console.log(`\n=== RESULTADO: ${failures === 0 ? 'TODOS OS TESTES PASSARAM' : failures + ' FALHA(S)'} ===`);
+main.soil.dispose();
+heavy.soil.dispose();
+physics.removeBody(main.toolBody);
+physics.removeBody(heavy.toolBody);
+if (failures > 0) process.exitCode = 1;

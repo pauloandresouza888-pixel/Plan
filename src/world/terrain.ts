@@ -1,11 +1,15 @@
 /**
  * Terreno do canteiro.
  *
- * Um único pedaço de chão sólido, com ondulação gerada por semente. A mesma
- * função de altura alimenta a malha visual e o colisor de heightfield do Rapier,
- * então o que se vê é exatamente o que se pisa.
+ * Chão com ondulação gerada por semente. A mesma função de altura alimenta a
+ * malha visual e o colisor, então o que se vê é exatamente o que se pisa.
  *
- * (Terra escavável em partículas/voxels fica para a Etapa 2 — ver ROADMAP.)
+ * Etapa 2 — dois modos:
+ * - **com buraco** (`holeHalf` > 0): a malha e o colisor cobrem só o anel em
+ *   volta da área escavável; quem manda dentro dela são os chunks de voxels.
+ *   Foi o heightfield que saiu: com ele não dá para abrir buraco no chão.
+ * - **sem buraco** (padrão): heightfield da Etapa 1, usado quando a terra
+ *   escavável está desligada e nos testes de física que precisam de chão liso.
  */
 import * as THREE from 'three';
 import { RAPIER, type Physics } from '../physics/physics';
@@ -80,7 +84,12 @@ export class Terrain {
     return a + (b - a) * tz;
   }
 
-  buildMesh(scene: THREE.Scene): THREE.Mesh {
+  /** Célula da grade fica dentro do buraco escavável? */
+  private insideHole(x: number, z: number, holeHalf: number): boolean {
+    return holeHalf > 0 && Math.abs(x) < holeHalf && Math.abs(z) < holeHalf;
+  }
+
+  buildMesh(scene: THREE.Scene, holeHalf = 0): THREE.Mesh {
     const n = this.cells + 1;
     const vertexCount = n * n;
     const positions = new Float32Array(vertexCount * 3);
@@ -112,10 +121,15 @@ export class Terrain {
       }
     }
 
-    const indices = new Uint32Array(this.cells * this.cells * 6);
+    // Com buraco, só as células fora da área escavável entram na malha.
+    const quadCount = this.quadsOutside(holeHalf);
+    const indices = new Uint32Array(quadCount * 6);
     let i = 0;
     for (let col = 0; col < this.cells; col++) {
       for (let row = 0; row < this.cells; row++) {
+        const cx = -this.size / 2 + (col + 0.5) * this.step;
+        const cz = -this.size / 2 + (row + 0.5) * this.step;
+        if (this.insideHole(cx, cz, holeHalf)) continue;
         const a = col * n + row;
         const b = (col + 1) * n + row;
         const c = col * n + row + 1;
@@ -145,17 +159,75 @@ export class Terrain {
     return mesh;
   }
 
-  buildCollider(physics: Physics): void {
-    const collider = RAPIER.ColliderDesc.heightfield(
-      this.cells,
-      this.cells,
-      this.heights,
-      { x: this.size, y: 1, z: this.size },
-    )
+  /** Quantos quads da grade caem fora do buraco. */
+  private quadsOutside(holeHalf: number): number {
+    if (holeHalf <= 0) return this.cells * this.cells;
+    let count = 0;
+    for (let col = 0; col < this.cells; col++) {
+      const cx = -this.size / 2 + (col + 0.5) * this.step;
+      for (let row = 0; row < this.cells; row++) {
+        const cz = -this.size / 2 + (row + 0.5) * this.step;
+        if (!this.insideHole(cx, cz, holeHalf)) count++;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * Colisor do chão. Sem buraco: heightfield (Etapa 1). Com buraco: trimesh só
+   * do anel, porque o miolo escavável é dos chunks de voxels.
+   */
+  buildCollider(physics: Physics, holeHalf = 0): void {
+    const body = physics.createBody(RAPIER.RigidBodyDesc.fixed());
+    if (holeHalf <= 0) {
+      const collider = RAPIER.ColliderDesc.heightfield(
+        this.cells,
+        this.cells,
+        this.heights,
+        { x: this.size, y: 1, z: this.size },
+      )
+        .setFriction(1.1)
+        .setRestitution(0.02)
+        .setCollisionGroups(WORLD_GROUPS);
+      physics.createCollider(collider, body);
+      this.body = body;
+      return;
+    }
+
+    const n = this.cells + 1;
+    const vertices = new Float32Array(n * n * 3);
+    for (let col = 0; col < n; col++) {
+      for (let row = 0; row < n; row++) {
+        const p = (col * n + row) * 3;
+        vertices[p] = -this.size / 2 + col * this.step;
+        vertices[p + 1] = this.heights[col * n + row];
+        vertices[p + 2] = -this.size / 2 + row * this.step;
+      }
+    }
+    const outQuads = this.quadsOutside(holeHalf);
+    const indices = new Uint32Array(outQuads * 6);
+    let i = 0;
+    for (let col = 0; col < this.cells; col++) {
+      const cx = -this.size / 2 + (col + 0.5) * this.step;
+      for (let row = 0; row < this.cells; row++) {
+        const cz = -this.size / 2 + (row + 0.5) * this.step;
+        if (this.insideHole(cx, cz, holeHalf)) continue;
+        const a = col * n + row;
+        const b = (col + 1) * n + row;
+        const c = col * n + row + 1;
+        const d = (col + 1) * n + row + 1;
+        indices[i++] = a;
+        indices[i++] = c;
+        indices[i++] = b;
+        indices[i++] = b;
+        indices[i++] = c;
+        indices[i++] = d;
+      }
+    }
+    const collider = RAPIER.ColliderDesc.trimesh(vertices, indices)
       .setFriction(1.1)
       .setRestitution(0.02)
       .setCollisionGroups(WORLD_GROUPS);
-    const body = physics.createBody(RAPIER.RigidBodyDesc.fixed());
     physics.createCollider(collider, body);
     this.body = body;
   }

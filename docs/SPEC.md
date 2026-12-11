@@ -23,7 +23,7 @@ Referências de gênero declaradas apenas como inspiração de mecânica: simula
 de máquina pesada e jogos de "construção com física" (ponte, empilhamento,
 demolição). Nada de assets ou conteúdo derivado.
 
-## 2. Escopo desta rodada (Etapas 0 e 1)
+## 2. Escopo (Etapas 0, 1 e 2)
 
 ### Etapa 0 — base técnica
 
@@ -52,12 +52,34 @@ demolição). Nada de assets ou conteúdo derivado.
 - [x] Câmera orbital com zoom, seguir máquina e visão de cabine;
 - [x] Save em `localStorage` (qualidade, teclas, dinheiro inicial).
 
+### Etapa 2 — terra escavável
+
+- [x] Grade de voxels de 0,25 m como fonte da verdade do chão (40 × 40 m, 8 m de
+      profundidade), preenchida pela mesma função de altura da Etapa 1 e
+      recortada nas bordas do mapa;
+- [x] Cada chunk (16³) com malha visual e colisor trimesh próprios, refeitos só
+      quando sujam (limite por quadro no preset);
+- [x] Concha aberta escava os voxels que estão **dentro** do volume interno dela,
+      com taxa limitada (0,5 m³/s por padrão);
+- [x] Terra escavada vira grãos (esferas dinâmicas, `InstancedMesh`) e torrões
+      (corpo composto de 3–7 esferas, cor mais escura) que se desfazem em
+      impacto;
+- [x] Grão/torrão parado vira voxel de novo depois de 1,5 s; terre escavada de
+      novo vira partícula;
+- [x] Orçamento ativo de partículas por preset, conservação de volume conferida
+      e nenhuma terra sai do mapa em uso normal;
+- [x] Painel de debug com partículas, torrões, chunks sujos/refeitos, conversões,
+      ms de física e FPS; redução automática do orçamento quando o FPS cai.
+- [x] Troca de máquina com `Tab`/botão "Trocar" (a outra fica estacionada no
+      lugar) e debug por toque triplo no título.
+
 ### Fora desta rodada (declarado, não "esquecido")
 
-Escavação de terra (partículas/voxels), partículas de poeira/fagulha, contratos,
-catálogo de máquinas, reputação, engrenagens/correias/correntes, pá carregadeira,
-multiplayer, áudio, tela de remapeamento de teclas, tutorial e enciclopédia.
-Ver `docs/ROADMAP.md` com a etapa de cada item.
+Caçamba do caminhão recebendo terra, pá carregadeira, contratos, catálogo de
+máquinas, dinheiro/reputação, multiplayer, explosivos, editor de canteiro,
+partículas de poeira/fagulha, engrenagens/correias/correntes, áudio, tela de
+remapeamento de teclas, tutorial e enciclopédia. Ver `docs/ROADMAP.md` com a
+etapa de cada item.
 
 ## 3. Requisitos técnicos
 
@@ -251,6 +273,127 @@ Duas decisões que vieram de teste:
    torre e o giro simplesmente não acontecia. O limite do braço foi para −1,55 rad
    e a caçamba de descanso fica ~0,6 m acima do chão.
 
+
+## 6.1 Terra escavável (Etapa 2)
+
+### Grade de voxels — a fonte da verdade do chão
+
+O chão dentro da área escavável deixou de ser o heightfield da Etapa 1 e passou a
+ser uma grade de voxels. Heightfield não abre buraco: quando a concha remove uma
+célula, o colisor antigo continuaria lá e a terra "voltaria" por cima do buraco.
+O anel de terreno ao redor da área escavável continua trimesh estático
+(`terrain.buildMesh(scene, holeHalf)`), e as duas coisas se encontram no mesmo
+nível, sem costura visível.
+
+| Item | Valor padrão | Onde |
+| --- | --- | --- |
+| Célula | 0,25 m (0,015625 m³) | `SOIL_CONFIG.cellSize` |
+| Área escavável | 40 × 40 m (±20 m do centro) | `areaSize` |
+| Fundo da grade | y = −3 m (32 células de profundidade) | `originY`, `depthCells` |
+| Chunk | 16³ células (10 × 2 × 10 = 200 chunks) | `chunkCells` |
+| Limiar de sólido | 0,5 da célula | `solidThreshold` |
+| Preenchimento | `Uint16Array` (fração 0…65535) | `soilField.fill` |
+
+A grade é preenchida a partir de `terrain.heightAt(x, z)` — a mesma função e a
+mesma semente da Etapa 1 —, então a superfície visível não mudou. Fora do
+quadrado de 40 m não existe célula: as bordas são limpas e a terra não pode
+vazar por elas (ver "perdas" abaixo).
+
+### Malha e colisor por chunk
+
+Cada chunk gera uma `BufferGeometry` só com as faces na fronteira sólido/vazio e
+um colisor `trimesh` no mesmo corpo fixo. Chunk que suja entra numa fila; o
+`SoilSystem` refaz no máximo **2 por quadro** na qualidade baixa e **4** na média/
+alta, com orçamento de tempo (1,5 ms / 3 ms / 3 ms). Um chunk que fica totalmente
+vazio tem colisor e malha removidos.
+
+Custo medido (Node, x86): `rebuildAll()` completo na carga = **125 ms** para 200
+chunks (~0,6 ms por chunk); reconstruir 2 chunks por quadro custa **≤ 1 ms**.
+
+### Escavação
+
+A concha é uma **casca aberta** de 4 colisores (fundo, duas laterais e traseira;
+a boca fica livre), com ~198 kg. O volume interno considerado para escavar é
+0,88 × 0,68 × 0,74 m ≈ 0,44 m³, reduzido pela margem `bucketMargin` (0,05 m).
+Só viram partícula as células cujo **centro** está dentro desse volume — é o que
+garante o critério "escava só dentro da concha" (teste 1).
+
+Taxa: crédito de escavação de `digRate` = 0,5 m³/s, com teto de dois passos (uma
+concha fora do chão não acumula crédito para despejar 1 m³ no primeiro toque).
+
+### Partículas (grãos)
+
+| Item | Valor padrão |
+| --- | --- |
+| Raio | 0,1 – 0,12 m (`grainRadiusMin` / `grainRadiusMax`) |
+| Colisor | 0,72 do raio (`grainColliderScale`) — ver nota |
+| Corpo | esfera dinâmica, rotação travada (`lockGrainRotation`) |
+| Densidade | 1500 kg/m³ |
+| Atrito / restituição | 0,95 / 0,02 |
+| Amortecimento | 0,35 linear / 0,6 angular |
+| Velocidade máxima | 6 m/s (`maxParticleSpeed`) |
+| Iterações do solver | 3 (`solverIterations`) |
+| Desenho | `InstancedMesh` (um por grão e um por torrão, sem alocação por quadro) |
+
+Nota do colisor a 0,72 do raio: o requisito de conservação exige que a terra
+escavada vire partículas sem sobra; com colisor no raio cheio o empacotamento de
+100 % é impossível (esferas não enchem o volume) e o solver entra em pico
+empurrando esferas sobrepostas. Com 0,72 o desenho continua sendo a esfera cheia
+e o custo cai muito; o volume contábil é o da esfera cheia.
+
+### Torrões
+
+Um torrão é **um** corpo rígido com 3 a 7 esferas (compound), volume total
+`clodMinVolume` (0,008 m³) a 0,03 m³, cor mais escura que o grão
+(`darken(COLORS.dirt, 0.72)`). Por padrão **30 %** do volume escavado vira
+torrão (`clodFraction`); o resto vira grão.
+
+Quebra: a cada passo compara-se a velocidade do corpo com a do passo anterior
+(`dv = |v − v_anterior|`). Se `dv > clodBreakSpeed` (3 m/s), o torrão é dividido
+em dois corpos menores com metade do volume cada; abaixo de
+`clodMinVolume * 0,5` o material volta a ser grão. O volume é conservado na
+divisão (teste 6 confere).
+
+### Assentamento, orçamento e conservação
+
+- Grão/torrão com velocidade < 0,12 m/s por 1,5 s (`settleTime`) vira volume de
+  voxel e o corpo é removido — até 8 conversões por quadro (`maxConversions`).
+- Corpo que fica com velocidade baixa por 0,4 s recebe `sleep()`: um monte parado
+  custa quase nada e o assentamento chega mais rápido.
+- Orçamento ativo: **600** (baixa) / **1500** (média) / **3000** (alta). Acima do
+  orçamento, as partículas mais longe da câmera convertem na hora; o número de
+  ativos nunca passa do orçamento (teste 5).
+- Redução automática: FPS < 30 **ou** passo de física > 8 ms por 1 s → orçamento
+  cai 25 %, até o piso de 150 (`minBudget`), e o painel de debug mostra
+  "orçamento reduzido".
+- Volume total = voxels + esferas dos grãos + esferas dos torrões + material em
+  trânsito (escavado e ainda não emitido). Erro medido em 300 passos de
+  escavar/despejar/assentar: **0,0000 %** (limite 2 %).
+- Perdas: partícula fora do mapa é contada como perda (`stats.losses`), separada
+  em "fora do mapa" e "sem espaço". Em uso normal o valor medido é **0,00 m³**.
+
+### Interação com as máquinas
+
+As máquinas não mudaram de comportamento por causa da terra: os mesmos corpos,
+juntas, motores e limites de força. A única diferença é que a concha ganhou
+colisores compatíveis com a terra (`GROUP_SOIL`) e a terra colide com ela — é o
+que faz a concha segurar o material em vez de deixá-lo cair atravessando as
+paredes. Junta que passar do limite continua rompendo (ver seção 5).
+
+### Desempenho medido (Node, x86; não é celular)
+
+| Situação | Partículas ativas | Passo de física |
+| --- | --- | --- |
+| Parado, tudo convertido | 0 | 0,26 ms |
+| Escavando em ciclo (1 s cava, 2 s parado) | 20 – 150 | 1,5 – 5 ms (pico 15 ms) |
+| Carga do preset baixa (600 grãos) | 588 | 4,3 ms (7,3 µs por partícula) |
+| Pilha grande socada em buraco | ~300 | 9 – 13 ms |
+
+Conclusão honesta: 600 partículas simultâneas é o **teto** do preset baixa e não
+cabe em celular a 60 Hz. O jogo se ajusta sozinho (orçamento cai para ~150–250
+com FPS/ms de física) e o painel de debug mostra o número real. Isso está
+registrado em `docs/TESTES.md` (seção "Etapa 2") e no resumo da entrega.
+
 ## 7. Controles
 
 ### Teclado/mouse
@@ -258,7 +401,8 @@ Duas decisões que vieram de teste:
 `W`/`S` (ou `↑`/`↓`) acelerar/ré · `A`/`D` (ou `←`/`→`) esterço · `Espaço`
 freio · `R`/`F` lança · `T`/`G` braço · `Y`/`H` caçamba · `Q`/`E` giro ·
 `V`/`B` basculante · `I` ignição · `X` rebocar/consertar · `C` seguir ·
-`Z` cabine · `Esc` menu · `F3`/`` ` `` debug · arrastar = órbita · roda = zoom.
+`Z` cabine · `Tab` trocar de máquina · `Esc` menu · `F3`/`` ` `` debug ·
+arrastar = órbita · roda = zoom.
 
 Todas as ações passam por `src/input/bindings.ts` (`ActionId` → lista de
 `KeyboardEvent.code`), já serializável no save. `normalizeBindings()` completa
@@ -273,7 +417,12 @@ teclas faltantes para um save antigo nunca quebrar o jogo.
 - joystick virtual à esquerda (acelerar/ré + esterço), com zona morta;
 - painel à direita com botões de 44 px+ para lança, braço, caçamba, giro (e
   basculante no caminhão);
-- botões de sistema: ignição, rebocar, menu; troca de máquina no HUD;
+- botões de sistema: ignição, rebocar, menu;
+- **Trocar** (sempre visível, 44 px+): alterna caminhão ↔ escavadeira; a máquina
+  que sai fica estacionada onde estava (não desaparece) e a câmera passa para a
+  nova;
+- **toque triplo no título** abre/fecha o painel de debug (no desktop, `F3` ou
+  `` ` ``);
 - arrastar o fundo gira a câmera; pinça de dois dedos dá zoom;
 - botões “Seguir máquina” e “Visão de cabine”;
 - multi-toque real: dá para acelerar com o joystick e mover a lança ao mesmo tempo.
@@ -295,7 +444,11 @@ teclas faltantes para um save antigo nunca quebrar o jogo.
 - **menu** (`Esc`): continuar, qualidade gráfica (automática/baixa/média/alta),
   rebocar máquina ativa, reiniciar canteiro, painel de debug, dinheiro, aviso de
   que o mundo continua rodando;
-- **carregamento**: barra com etapas reais (`WASM → cena → terreno → máquinas`);
+- **debug**: FPS, ms de física, corpos, juntas, draws **e** (Etapa 2) partículas
+  ativas/orçamento, grãos, torrões, chunks sujos, chunks refeitos no quadro,
+  conversões e volume de terra;
+- **carregamento**: barra com etapas reais
+  (`WASM → cena → terreno → máquinas → terra`);
 - **paisagem**: overlay com “Gire o celular para jogar” que bloqueia a entrada
   (mas não o carregamento);
 - **debug** (`F3`, `` ` `` ou toque triplo no título): FPS, ms de quadro, ms de
@@ -308,6 +461,11 @@ teclas faltantes para um save antigo nunca quebrar o jogo.
 | baixa (celular) | 1,5 | 512 | 6 | 8 | 32 | não | 3 |
 | média (desktop) | 2 | 1024 | 10 | 12 | 48 | sim | 5 |
 | alta | 2 | 2048 | 14 | 16 | 64 | sim | 5 |
+
+Terra: orçamento de 600/1500/3000 partículas, 2/4/4 reconstruções de chunk por
+quadro, terra dormindo quando para, e redução automática do orçamento com FPS
+< 30 ou física > 8 ms (seção 6.1). Custo medido em Node: 7,3 µs por partícula
+ativa no passo de física.
 
 Regras de desempenho aplicadas: nada de alocar `Vector3`/`Matrix4` dentro de
 `update`/`syncVisuals` (vetores reaproveitados nos campos das classes), física em
@@ -347,7 +505,7 @@ Ver `docs/ROADMAP.md`.
 | Critério | Situação |
 | --- | --- |
 | `npm run build` sem erro de TypeScript | ✅ |
-| Verificações automáticas (`npm run check`) | ✅ 78 verificações: 23 física + 25 mundo + 30 interface |
+| Verificações automáticas (`npm run check`) | ✅ 100 verificações: 23 física + 25 mundo + 30 interface + 22 terra (+ i18n) |
 | Caminhão assenta, anda, freia, esterça, bascula | ✅ (bancada de física) |
 | Escavadeira gira torre, lança, braço, caçamba | ✅ (bancada de física) |
 | Ignição consome combustível e cai a pressão | ✅ (bancada de física) |
@@ -357,6 +515,13 @@ Ver `docs/ROADMAP.md`.
 | Aviso de paisagem no celular | ✅ (código) / ⚠️ não testado em aparelho real |
 | Textos só em pt-BR e num arquivo | ✅ |
 | Sem TODO vazio nem stub sem explicação | ✅ (adiamentos em `docs/ROADMAP.md`) |
+| Terra: escavar só dentro da concha, taxa limitada | ✅ (bancada: 0,53 m³/s, 0 células fora) |
+| Terra: grão/torrão viram voxel e voltam a ser partícula | ✅ (bancada: 1,5 s, conversões contadas) |
+| Terra: volume conservado em 2 % | ✅ (bancada: 0,0000 % em 300 passos) |
+| Terra: orçamento nunca ultrapassado, sem perda no mapa | ✅ (bancada: pique 600/600, perda 0) |
+| Terra: torrão quebra só acima do limite | ✅ (bancada: 0 quebras a 0,3 m/s, 3 a 6 m/s) |
+| Troca de máquina (`Tab`/botão) e debug no toque triplo | ✅ (código) / ⚠️ não testado em aparelho real |
+| Terra jogável a 60 Hz em celular | ⚠️ medida em Node; auto-tune reduz o orçamento |
 | README, SPEC, ROADMAP e TESTES | ✅ |
 
 A coluna ⚠️ é honesta: só foi executado o que está descrito em

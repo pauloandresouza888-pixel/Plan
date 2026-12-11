@@ -47,6 +47,23 @@ export interface Part {
   flash: number;
 }
 
+/**
+ * Ferramenta de escavação: a caixa interna da concha.
+ *
+ * A terra só é removida quando o **centro da célula** cai dentro desta caixa,
+ * medida no espaço local do corpo. Ou seja: o que está fora da concha nunca
+ * desaparece.
+ */
+export interface DigTool {
+  body: RigidBody;
+  /** Centro da caixa interna, no espaço local do corpo (m). */
+  center: THREE.Vector3;
+  /** Meia-extensão da caixa interna (m). */
+  half: THREE.Vector3;
+}
+
+const NO_DIG_TOOLS: readonly DigTool[] = [];
+
 export interface MachineSpawn {
   x: number;
   z: number;
@@ -291,6 +308,9 @@ export abstract class Machine {
     }
     this.parts.length = 0;
     this.links.length = 0;
+    // Corpos extras (concha, garfo, etc.) também saem do mundo: sem isso o
+    // colisor antigo fica na física e o reboque duplicaria a concha.
+    for (const body of this.extraBodies) this.physics.removeBody(body);
     this.extraBodies.length = 0;
     this.breakUnits.clear();
   }
@@ -315,6 +335,14 @@ export abstract class Machine {
       max = Math.max(max, link.effort / link.forceLimit);
     }
     return max;
+  }
+
+  /**
+   * Ferramentas de escavação da máquina. Só a escavadeira tem uma (a concha);
+   * o caminhão devolve a lista vazia. A lista é estável e reaproveitada.
+   */
+  get digTools(): readonly DigTool[] {
+    return NO_DIG_TOOLS;
   }
 
   /** Todos os corpos da máquina (peças visíveis + corpos internos). */

@@ -1,0 +1,602 @@
+/**
+ * Terra solta: grãos e torrões.
+ *
+ * - **grão**: corpo rígido com um colisor esférico (raio 0,08–0,12 m). Muitos
+ *   grãos juntos escorrem como água densa: atrito alto, restituição baixa e
+ *   amortecimento moderado.
+ * - **torrão**: UM corpo rígido com 3 a 7 colisores esféricos (compound). Não é
+ *   grão colado por junta. Quebra em corpos menores quando a variação de
+ *   velocidade por passo passa de `clodBreakSpeed`.
+ *
+ * Regras de volume (conservação): cada partícula carrega o **seu** volume
+ * (esfera é 4/3·π·r³; torrão é a soma das esferas dos colisores) e, ao assentar,
+ * devolve exatamente esse volume para o campo de voxels.
+ *
+ * Orçamento: grãos + torrões nunca passam do limite do preset; ao estourar, as
+ * partículas mais distantes da máquina viram voxel na hora.
+ *
+ * Desenho: dois `InstancedMesh` (um para grãos, outro para as esferas dos
+ * torrões, que é o que dá o aspecto de torrão). As matrizes são reescritas a
+ * cada quadro em buffers reaproveitados — nenhuma alocação por quadro.
+ */
+import * as THREE from 'three';
+import { RAPIER, type Physics, type RigidBody } from '../physics/physics';
+import { SOIL_GROUPS } from '../physics/collisionGroups';
+import { COLORS } from '../render/palette';
+import type { Rng } from '../core/rng';
+import { radiusForSphereVolume, SOIL_CONFIG, sphereVolume } from '../config/terra';
+import type { SoilField } from './soilField';
+
+interface Grain {
+  body: RigidBody;
+  radius: number;
+  volume: number;
+  rest: number;
+}
+
+interface ClodSphere {
+  ox: number;
+  oy: number;
+  oz: number;
+  r: number;
+}
+
+interface Clod {
+  body: RigidBody;
+  volume: number;
+  spheres: ClodSphere[];
+  prevVX: number;
+  prevVY: number;
+  prevVZ: number;
+  rest: number;
+}
+
+export interface SoilParticleStats {
+  grains: number;
+  clods: number;
+  /** Conversões (partícula -> voxel) neste passo. */
+  conversions: number;
+  /** Conversões desde o início (não zera por passo). */
+  conversionsTotal: number;
+  /** Quebras de torrão neste passo. */
+  breaks: number;
+  /** Quebras desde o início (não zera por passo). */
+  breaksTotal: number;
+  /** Terra perdida (m³): fora do mapa ou sem espaço para virar voxel. */
+  losses: number;
+  lossesBounds: number;
+  lossesNoRoom: number;
+  spawned: number;
+  budget: number;
+}
+
+const GRAIN_CAPACITY = SOIL_CONFIG.budget.high;
+const CLOD_INSTANCE_CAPACITY = 4096;
+
+export class SoilParticles {
+  private readonly grains: Grain[] = [];
+  private readonly clods: Clod[] = [];
+
+  private readonly grainMesh: THREE.InstancedMesh;
+  private readonly clodMesh: THREE.InstancedMesh;
+  private readonly grainGeometry: THREE.SphereGeometry;
+  private readonly clodGeometry: THREE.SphereGeometry;
+  private readonly grainMaterial: THREE.MeshLambertMaterial;
+  private readonly clodMaterial: THREE.MeshLambertMaterial;
+
+  private readonly matrix = new THREE.Matrix4();
+  private readonly quat = new THREE.Quaternion();
+  private readonly offset = new THREE.Vector3();
+  private readonly scale = new THREE.Vector3();
+
+  private readonly ccdActive = new Map<number, boolean>();
+  private budget = SOIL_CONFIG.budget.medium;
+  private grainVolumeTotal = 0;
+  private clodVolumeTotal = 0;
+
+  readonly stats: SoilParticleStats = {
+    grains: 0,
+    clods: 0,
+    conversions: 0,
+    conversionsTotal: 0,
+    breaks: 0,
+    breaksTotal: 0,
+    losses: 0,
+    lossesBounds: 0,
+    lossesNoRoom: 0,
+    spawned: 0,
+    budget: SOIL_CONFIG.budget.medium,
+  };
+
+  constructor(
+    scene: THREE.Scene,
+    private readonly physics: Physics,
+    private readonly field: SoilField,
+    private readonly rng: Rng,
+  ) {
+    // Raio 1 e escalado por instância: um único geometry para todos.
+    this.grainGeometry = new THREE.SphereGeometry(1, 7, 5);
+    this.clodGeometry = new THREE.SphereGeometry(1, 6, 4);
+    this.grainMaterial = new THREE.MeshLambertMaterial({ color: COLORS.dirt });
+    this.clodMaterial = new THREE.MeshLambertMaterial({ color: darken(COLORS.dirt, 0.72) });
+
+    this.grainMesh = new THREE.InstancedMesh(this.grainGeometry, this.grainMaterial, GRAIN_CAPACITY);
+    this.grainMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.grainMesh.frustumCulled = false;
+    this.grainMesh.count = 0;
+    this.grainMesh.name = 'graos';
+
+    this.clodMesh = new THREE.InstancedMesh(this.clodGeometry, this.clodMaterial, CLOD_INSTANCE_CAPACITY);
+    this.clodMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.clodMesh.frustumCulled = false;
+    this.clodMesh.count = 0;
+    this.clodMesh.name = 'torroes';
+
+    scene.add(this.grainMesh, this.clodMesh);
+  }
+
+  // ---------- estado ----------
+
+  get grainCount(): number {
+    return this.grains.length;
+  }
+
+  get clodCount(): number {
+    return this.clods.length;
+  }
+
+  /** Partículas ativas = grãos + torrões (é o que o orçamento limita). */
+  get count(): number {
+    return this.grains.length + this.clods.length;
+  }
+
+  get activeBudget(): number {
+    return this.budget;
+  }
+
+  setBudget(value: number): void {
+    this.budget = Math.max(1, Math.floor(value));
+    this.stats.budget = this.budget;
+  }
+
+  get volumeInGrains(): number {
+    return this.grainVolumeTotal;
+  }
+
+  get volumeInClods(): number {
+    return this.clodVolumeTotal;
+  }
+
+  // ---------- criação ----------
+
+  /** Cria um grão com volume `volume` (m³). Devolve false se não houver espaço. */
+  spawnGrain(x: number, y: number, z: number, vx: number, vy: number, vz: number, radius: number): boolean {
+    if (this.grains.length >= GRAIN_CAPACITY) return false;
+    let desc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(x, y, z)
+      .setLinvel(vx, vy, vz)
+      .setLinearDamping(SOIL_CONFIG.linearDamping)
+      .setAngularDamping(SOIL_CONFIG.angularDamping)
+      .setCcdEnabled(false);
+    // Esfera não tem orientação visível: travar a rotação tira 3 graus de
+    // liberdade por grão do solver.
+    if (SOIL_CONFIG.lockGrainRotation) desc = desc.lockRotations();
+    const body = this.physics.createBody(desc);
+    const collider = RAPIER.ColliderDesc.ball(radius * SOIL_CONFIG.grainColliderScale)
+      .setDensity(SOIL_CONFIG.grainDensity)
+      .setFriction(SOIL_CONFIG.friction)
+      .setRestitution(SOIL_CONFIG.restitution)
+      .setCollisionGroups(SOIL_GROUPS);
+    this.physics.createCollider(collider, body);
+
+    const volume = sphereVolume(radius);
+    this.grains.push({ body, radius, volume, rest: 0 });
+    this.grainVolumeTotal += volume;
+    this.stats.spawned++;
+    return true;
+  }
+
+  /**
+   * Cria um torrão (compound de 3 a 7 esferas) com o volume pedido.
+   * O volume do torrão é exatamente a soma das esferas: é assim que a
+   * conservação de volume continua valendo na troca voxel -> torrão.
+   */
+  spawnClod(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    volume: number,
+    sphereCount?: number,
+  ): boolean {
+    if (this.clods.length >= CLOD_INSTANCE_CAPACITY) return false;
+    const n = Math.max(
+      SOIL_CONFIG.clodSpheresMin,
+      Math.min(SOIL_CONFIG.clodSpheresMax, sphereCount ?? Math.round(SOIL_CONFIG.clodSpheresMin + this.rng.next() * 4)),
+    );
+    const radius = radiusForSphereVolume(volume / n);
+    if (!Number.isFinite(radius) || radius <= 0) return false;
+
+    const body = this.physics.createBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(x, y, z)
+        .setLinvel(vx, vy, vz)
+        .setLinearDamping(SOIL_CONFIG.linearDamping)
+        .setAngularDamping(SOIL_CONFIG.angularDamping)
+        .setCcdEnabled(false),
+    );
+
+    const spheres: ClodSphere[] = [];
+    for (let i = 0; i < n; i++) {
+      // Blob: deslocamentos pequenos para as esferas se sobreporem e parecerem
+      // um torrão, não um cacho solto.
+      const ox = (this.rng.next() - 0.5) * radius * 1.1;
+      const oy = (this.rng.next() - 0.5) * radius * 0.8;
+      const oz = (this.rng.next() - 0.5) * radius * 1.1;
+      spheres.push({ ox, oy, oz, r: radius });
+      const collider = RAPIER.ColliderDesc.ball(radius * SOIL_CONFIG.clodColliderScale)
+        .setTranslation(ox, oy, oz)
+        .setDensity(SOIL_CONFIG.grainDensity)
+        .setFriction(SOIL_CONFIG.friction)
+        .setRestitution(SOIL_CONFIG.restitution)
+        .setCollisionGroups(SOIL_GROUPS);
+      this.physics.createCollider(collider, body);
+    }
+
+    const v = body.linvel();
+    this.clods.push({
+      body,
+      volume: n * sphereVolume(radius),
+      spheres,
+      prevVX: v.x,
+      prevVY: v.y,
+      prevVZ: v.z,
+      rest: 0,
+    });
+    this.clodVolumeTotal += n * sphereVolume(radius);
+    this.stats.spawned++;
+    return true;
+  }
+
+  /** Diagnóstico/testes: corpo do grão de índice i. */
+  grainBodyAt(index: number): RigidBody | null {
+    return this.grains[index]?.body ?? null;
+  }
+
+  /** Diagnóstico/testes: corpo do torrão de índice i. */
+  clodBodyAt(index: number): RigidBody | null {
+    return this.clods[index]?.body ?? null;
+  }
+
+  /** Quantos corpos de terra estão dormindo (diagnóstico de desempenho). */
+  sleepingCount(): number {
+    let sleeping = 0;
+    for (const grain of this.grains) if (grain.body.isSleeping()) sleeping++;
+    for (const clod of this.clods) if (clod.body.isSleeping()) sleeping++;
+    return sleeping;
+  }
+
+  // ---------- ciclo por passo ----------
+
+  update(dt: number, focus: THREE.Vector3): void {
+    this.stats.conversions = 0;
+    this.stats.breaks = 0;
+
+    this.updateGrains(dt);
+    this.updateClods(dt);
+    this.cullOutOfBounds();
+    this.enforceBudget(focus);
+    this.syncInstances();
+
+    this.stats.grains = this.grains.length;
+    this.stats.clods = this.clods.length;
+    this.stats.budget = this.budget;
+  }
+
+  private updateGrains(dt: number): void {
+    for (let i = this.grains.length - 1; i >= 0; i--) {
+      const grain = this.grains[i];
+      const p = grain.body.translation();
+      const v = grain.body.linvel();
+      const speed = Math.hypot(v.x, v.y, v.z);
+      this.clampSpeed(grain.body, v.x, v.y, v.z, speed);
+      // Rede de segurança: se por qualquer motivo a partícula estiver dentro de
+      // terra sólida (penetração, teleporte), o volume volta para os voxels em
+      // vez de a partícula ficar presa ou ser perdida.
+      const cx = this.field.cellFromWorldX(p.x);
+      const cy = this.field.cellFromWorldY(p.y);
+      const cz = this.field.cellFromWorldZ(p.z);
+      if (this.field.isSolid(cx, cy, cz)) {
+        this.settleBody(grain.body, p.x, p.y, p.z, grain.volume);
+        this.grainVolumeTotal -= grain.volume;
+        this.grains.splice(i, 1);
+        this.stats.conversions++;
+        this.stats.conversionsTotal++;
+        continue;
+      }
+
+      const still = grain.body.isSleeping() || speed < SOIL_CONFIG.settleSpeed;
+      grain.rest = still ? grain.rest + dt : Math.max(0, grain.rest - dt * 2);
+      if (grain.rest > SOIL_CONFIG.sleepAfter && !grain.body.isSleeping()) grain.body.sleep();
+
+      if (grain.rest >= SOIL_CONFIG.settleTime && this.stats.conversions < SOIL_CONFIG.maxConversions) {
+        if (this.canSettleAt(p.x, p.y, p.z)) {
+          this.settleBody(grain.body, p.x, p.y, p.z, grain.volume);
+          this.grainVolumeTotal -= grain.volume;
+          this.grains.splice(i, 1);
+          this.stats.conversions++;
+        this.stats.conversionsTotal++;
+        } else {
+          grain.rest = 0;
+        }
+      }
+    }
+  }
+
+  private updateClods(dt: number): void {
+    for (let i = this.clods.length - 1; i >= 0; i--) {
+      const clod = this.clods[i];
+      const p = clod.body.translation();
+      const v = clod.body.linvel();
+      const speed = Math.hypot(v.x, v.y, v.z);
+      this.clampSpeed(clod.body, v.x, v.y, v.z, speed);
+
+      // Quebra por impacto: variação de velocidade entre dois passos.
+      const dvx = v.x - clod.prevVX;
+      const dvy = v.y - clod.prevVY;
+      const dvz = v.z - clod.prevVZ;
+      clod.prevVX = v.x;
+      clod.prevVY = v.y;
+      clod.prevVZ = v.z;
+      const dv = Math.hypot(dvx, dvy, dvz);
+      if (dv > SOIL_CONFIG.clodBreakSpeed) {
+        this.breakClod(i, p.x, p.y, p.z, v.x, v.y, v.z);
+        continue;
+      }
+
+      // Mesma rede de segurança dos grãos (ver updateGrains).
+      const ccx = this.field.cellFromWorldX(p.x);
+      const ccy = this.field.cellFromWorldY(p.y);
+      const ccz = this.field.cellFromWorldZ(p.z);
+      if (this.field.isSolid(ccx, ccy, ccz)) {
+        this.settleBody(clod.body, p.x, p.y, p.z, clod.volume);
+        this.clodVolumeTotal -= clod.volume;
+        this.clods.splice(i, 1);
+        this.stats.conversions++;
+        this.stats.conversionsTotal++;
+        continue;
+      }
+
+      const still = clod.body.isSleeping() || speed < SOIL_CONFIG.settleSpeed;
+      clod.rest = still ? clod.rest + dt : Math.max(0, clod.rest - dt * 2);
+      if (clod.rest > SOIL_CONFIG.sleepAfter && !clod.body.isSleeping()) clod.body.sleep();
+      if (clod.rest >= SOIL_CONFIG.settleTime && this.stats.conversions < SOIL_CONFIG.maxConversions) {
+        if (this.canSettleAt(p.x, p.y, p.z)) {
+          this.settleBody(clod.body, p.x, p.y, p.z, clod.volume);
+          this.clodVolumeTotal -= clod.volume;
+          this.clods.splice(i, 1);
+          this.stats.conversions++;
+        this.stats.conversionsTotal++;
+        } else {
+          clod.rest = 0;
+        }
+      }
+    }
+  }
+
+  /**
+   * Limita a velocidade e liga o CCD só quando a partícula está rápida.
+   *
+   * O colisor de terra é um trimesh (sem espessura): uma esfera que anda mais
+   * que o próprio diâmetro num passo atravessa a parede. Travar a velocidade em
+   * 6 m/s (0,1 m por passo, diâmetro 0,14 m) resolve na maioria dos casos e o
+   * CCD cobre o resto — ligado por partícula, só enquanto ela está rápida, que
+   * é o que evita pagar CCD em 600 corpos parados.
+   */
+  private clampSpeed(body: RigidBody, vx: number, vy: number, vz: number, speed: number): void {
+    if (speed > SOIL_CONFIG.maxParticleSpeed) {
+      const scale = SOIL_CONFIG.maxParticleSpeed / speed;
+      body.setLinvel({ x: vx * scale, y: vy * scale, z: vz * scale }, true);
+    }
+    const wantsCcd = speed > 2.5;
+    if (wantsCcd !== this.ccdActive.get(body.handle)) {
+      body.enableCcd(wantsCcd);
+      this.ccdActive.set(body.handle, wantsCcd);
+    }
+  }
+
+  /** Divide o torrão em dois corpos menores, conservando o volume. */
+  private breakClod(index: number, x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    const clod = this.clods[index];
+    this.clods.splice(index, 1);
+    this.ccdActive.delete(clod.body.handle);
+    this.physics.removeBody(clod.body);
+    this.clodVolumeTotal -= clod.volume;
+    this.stats.breaks++;
+    this.stats.breaksTotal++;
+
+    const half = clod.volume / 2;
+    const spread = 0.06;
+    if (half >= SOIL_CONFIG.clodMinVolume * 0.5) {
+      this.spawnClod(x + spread, y, z, vx, vy + 0.2, vz, half, 3);
+      this.spawnClod(x - spread, y, z, vx, vy + 0.2, vz, half, 3);
+    } else {
+      // Torrão já pequeno: vira dois grãos (continua conservando o volume).
+      const radius = radiusForSphereVolume(half);
+      this.spawnGrain(x + spread, y, z, vx, vy + 0.2, vz, radius);
+      this.spawnGrain(x - spread, y, z, vx, vy + 0.2, vz, radius);
+    }
+  }
+
+  /**
+   * Só assenta se a partícula estiver dentro da área de terra e próxima da
+   * superfície: assim um grão parado em cima da máquina não vira voxel no ar.
+   */
+  private canSettleAt(x: number, y: number, z: number): boolean {
+    const field = this.field;
+    if (x < field.originX || z < field.originZ) return false;
+    if (x >= field.originX + field.areaSize || z >= field.originZ + field.areaSize) return false;
+    if (y < field.originY || y > field.topY) return false;
+    return y <= field.surfaceY(x, z) + 0.8;
+  }
+
+  private settleBody(body: RigidBody, x: number, y: number, z: number, volume: number): void {
+    this.ccdActive.delete(body.handle);
+    this.physics.removeBody(body);
+    const leftover = this.field.addVolumeNear(x, y, z, volume);
+    // Sem espaço (caso extremo de monte até o topo do mapa): conta como perda.
+    if (leftover > 0) {
+      this.stats.losses += leftover;
+      this.stats.lossesNoRoom += leftover;
+    }
+  }
+
+  private cullOutOfBounds(): void {
+    const field = this.field;
+    const margin = 2;
+    const minX = field.originX - margin;
+    const maxX = field.originX + field.areaSize + margin;
+    const minZ = field.originZ - margin;
+    const maxZ = field.originZ + field.areaSize + margin;
+    const minY = field.originY - 3;
+
+    for (let i = this.grains.length - 1; i >= 0; i--) {
+      const p = this.grains[i].body.translation();
+      if (p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ || p.y < minY) {
+        this.stats.losses += this.grains[i].volume;
+        this.stats.lossesBounds += this.grains[i].volume;
+        this.grainVolumeTotal -= this.grains[i].volume;
+        this.physics.removeBody(this.grains[i].body);
+        this.grains.splice(i, 1);
+      }
+    }
+    for (let i = this.clods.length - 1; i >= 0; i--) {
+      const p = this.clods[i].body.translation();
+      if (p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ || p.y < minY) {
+        this.stats.losses += this.clods[i].volume;
+        this.stats.lossesBounds += this.clods[i].volume;
+        this.clodVolumeTotal -= this.clods[i].volume;
+        this.physics.removeBody(this.clods[i].body);
+        this.clods.splice(i, 1);
+      }
+    }
+  }
+
+  /** Mantém o número de partículas dentro do orçamento do preset. */
+  private enforceBudget(focus: THREE.Vector3): void {
+    while (this.count > this.budget) {
+      let bestDist = -1;
+      let bestKind: 'grain' | 'clod' = 'grain';
+      let bestIndex = -1;
+
+      for (let i = 0; i < this.grains.length; i++) {
+        const p = this.grains[i].body.translation();
+        const d = (p.x - focus.x) ** 2 + (p.y - focus.y) ** 2 + (p.z - focus.z) ** 2;
+        if (d > bestDist) {
+          bestDist = d;
+          bestIndex = i;
+          bestKind = 'grain';
+        }
+      }
+      for (let i = 0; i < this.clods.length; i++) {
+        const p = this.clods[i].body.translation();
+        const d = (p.x - focus.x) ** 2 + (p.y - focus.y) ** 2 + (p.z - focus.z) ** 2;
+        if (d > bestDist) {
+          bestDist = d;
+          bestIndex = i;
+          bestKind = 'clod';
+        }
+      }
+      if (bestIndex < 0) break;
+
+      if (bestKind === 'grain') {
+        const grain = this.grains[bestIndex];
+        const p = grain.body.translation();
+        this.settleBody(grain.body, p.x, p.y, p.z, grain.volume);
+        this.grainVolumeTotal -= grain.volume;
+        this.grains.splice(bestIndex, 1);
+      } else {
+        const clod = this.clods[bestIndex];
+        const p = clod.body.translation();
+        this.settleBody(clod.body, p.x, p.y, p.z, clod.volume);
+        this.clodVolumeTotal -= clod.volume;
+        this.clods.splice(bestIndex, 1);
+      }
+      this.stats.conversions++;
+        this.stats.conversionsTotal++;
+    }
+  }
+
+  // ---------- desenho ----------
+
+  private syncInstances(): void {
+    let grains = 0;
+    for (const grain of this.grains) {
+      if (grains >= GRAIN_CAPACITY) break;
+      const t = grain.body.translation();
+      const r = grain.body.rotation();
+      this.quat.set(r.x, r.y, r.z, r.w);
+      this.offset.set(t.x, t.y, t.z);
+      this.scale.set(grain.radius, grain.radius, grain.radius);
+      this.matrix.compose(this.offset, this.quat, this.scale);
+      this.grainMesh.setMatrixAt(grains, this.matrix);
+      grains++;
+    }
+    this.grainMesh.count = grains;
+    this.grainMesh.instanceMatrix.needsUpdate = true;
+
+    let clodInstances = 0;
+    for (const clod of this.clods) {
+      const t = clod.body.translation();
+      const r = clod.body.rotation();
+      this.quat.set(r.x, r.y, r.z, r.w);
+      for (const sphere of clod.spheres) {
+        if (clodInstances >= CLOD_INSTANCE_CAPACITY) break;
+        this.offset.set(sphere.ox, sphere.oy, sphere.oz).applyQuaternion(this.quat);
+        this.offset.x += t.x;
+        this.offset.y += t.y;
+        this.offset.z += t.z;
+        this.scale.set(sphere.r, sphere.r, sphere.r);
+        this.matrix.compose(this.offset, this.quat, this.scale);
+        this.clodMesh.setMatrixAt(clodInstances, this.matrix);
+        clodInstances++;
+      }
+    }
+    this.clodMesh.count = clodInstances;
+    this.clodMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---------- manutenção ----------
+
+  /** Remove todas as partículas (reinício do canteiro / fim de teste). */
+  clear(): void {
+    for (const grain of this.grains) this.physics.removeBody(grain.body);
+    for (const clod of this.clods) this.physics.removeBody(clod.body);
+    this.ccdActive.clear();
+    this.grains.length = 0;
+    this.clods.length = 0;
+    this.grainVolumeTotal = 0;
+    this.clodVolumeTotal = 0;
+    this.grainMesh.count = 0;
+    this.clodMesh.count = 0;
+  }
+
+  dispose(): void {
+    this.clear();
+    this.grainGeometry.dispose();
+    this.clodGeometry.dispose();
+    this.grainMaterial.dispose();
+    this.clodMaterial.dispose();
+    this.grainMesh.removeFromParent();
+    this.clodMesh.removeFromParent();
+  }
+}
+
+/** Escurece uma cor (usada para diferenciar torrão de grão). */
+function darken(color: number, factor: number): number {
+  const c = new THREE.Color(color);
+  c.multiplyScalar(factor);
+  return c.getHex();
+}

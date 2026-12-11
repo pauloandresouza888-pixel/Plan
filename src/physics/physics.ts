@@ -10,6 +10,7 @@
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import { FIXED_DT } from '../core/loop';
+import { SOIL_CONFIG } from '../config/terra';
 
 export { RAPIER };
 
@@ -22,6 +23,9 @@ export class Physics {
     await RAPIER.init();
     const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     world.timestep = FIXED_DT;
+    // Menos iterações que o padrão (4): o solver é o gargalo com centenas de
+    // grãos em contato e as pilhas de terra não precisam de rigidez estrutural.
+    world.integrationParameters.numSolverIterations = SOIL_CONFIG.solverIterations;
     this.world = world;
     this.initialized = true;
   }
@@ -69,6 +73,11 @@ export class Physics {
   removeJoint(joint: RAPIER.UnitImpulseJoint): void {
     if (!this.world) return;
     if (joint.isValid()) this.world.removeImpulseJoint(joint, true);
+  }
+
+  removeCollider(collider: RAPIER.Collider): void {
+    if (!this.world) return;
+    this.world.removeCollider(collider, true);
   }
 
   removeBody(body: RAPIER.RigidBody): void {

@@ -15,8 +15,8 @@ mãos. A separação existe para não haver dúvida sobre o que está comprovado
 
 > **Nenhum item marcado ✅ foi testado em navegador ou em celular real.**
 > O que foi executado aqui: `tsc` + build de produção, servidor de
-> desenvolvimento (resposta HTTP), a bancada de física em Node e o teste de
-> fumaça de interface em Node + jsdom. Renderização (WebGL), toque real,
+> desenvolvimento (resposta HTTP), a bancada de física em Node, o teste de
+> fumaça de interface em Node + jsdom e a bancada de terra escavável em Node. Renderização (WebGL), toque real,
 > aceleração de GPU e comportamento de Safari iOS **não** foram verificados.
 > Não há dispositivo nem navegador no ambiente onde o jogo foi construído.
 
@@ -36,7 +36,8 @@ npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
 npm run check:world    # 25 verificações de terreno/rochas/céu/câmera
 npm run check:ui       # 30 verificações da interface/entrada em jsdom
 npm run check:physics  # 23 verificações de física em Node (simulação real)
-npm run check          # as quatro em sequência (78 verificações)
+npm run check:earth    # 22 verificações de terra escavável em Node
+npm run check          # as cinco em sequência (100 verificações)
 ```
 
 ## 3. Bancada de física — 23 verificações ✅
@@ -271,7 +272,92 @@ Ambiente alvo: Android Chrome e iPhone Safari, em paisagem, mesmo Wi-Fi
 | 17 | Safari iOS: sem zoom acidental ao tocar duas vezes | ⏳ |
 | 18 | iPhone com notch: HUD não fica embaixo do recorte (`viewport-fit=cover`) | ⏳ |
 
-## 11. Itens "passou com problema" (ressalvas conhecidas)
+
+## 11. Etapa 2 — terra escavável (22 verificações ✅)
+
+`scripts/earth-check.ts` monta o mundo do jogo em Node (mesma `Terrain`, mesmo
+`Physics` com Rapier de verdade), escava com uma caixa fixa no lugar da concha e
+mede. Roda com `npm run check:earth` e sai com código 1 se algo falhar.
+
+### 11.1 Resultado dos nove testes obrigatórios
+
+| # | Teste obrigatório | Resultado medido |
+| --- | --- | --- |
+| 1 | Escava só dentro da concha | 38 células removidas, **0** fora do volume interno (pior excesso 0,000 m); taxa **0,53 m³/s** (limite 0,5) |
+| 2 | Grão parado vira voxel | 1 grão → **0** após 1,5 s + folga; volume devolvido 0,00305 m³ (esperado 0,00305) |
+| 3 | Voxel escavado volta a ser partícula | 38 partículas com 0,313 m³; assentaram (0 ativas, 50 conversões); reescavar gerou 60 partículas novas |
+| 4 | Volume conservado em 2 % em 300 passos | 4215,188 → 4215,188 m³ (**erro 0,0000 %**) |
+| 5 | Orçamento nunca ultrapassado | 700 grãos criados, pique **600** ativos com orçamento 600 |
+| 6 | Torrão quebra só acima do limite | 0 quebras com 0,3 m/s por passo; **3** quebras com 6 m/s; volume conservado |
+| 7 | Sem NaN | 0 valores inválidos (posição, velocidade, volume, contadores) |
+| 8 | Reconstrução por quadro dentro do limite | máx **2** chunks/quadro (limite 2 na qualidade baixa), pior fila 2 sujos |
+| 9 | Nenhuma terra sai do mapa | perdas **0,00e+0 m³** (fora do mapa 0, dentro do quadrado 0) |
+
+Outras 13 verificações da mesma bancada: grade 160×32×160 com célula de 0,25 m,
+chunks 10×2×10 de 16³, bordas limpas, terra em volta do buraco continua sólida,
+grão de teste nasceu, volume do grão voltou para a grade, escavação cobriu a área,
+sem NaN nos contadores, bordas do quadrado sem terra e terra despejada dentro do
+quadrado.
+
+### 11.2 Números de desempenho medidos (Node, x86 — **não é celular**)
+
+| Situação | Partículas ativas | Passo de física |
+| --- | --- | --- |
+| Parado, tudo convertido em voxel | 0 | 0,26 ms |
+| Ciclo 1 s escavando + 2 s parado | 20 – 150 | 1,5 – 5,4 ms (pior quadro 15,8 ms) |
+| Carga do preset baixa (600 grãos) | 588 | **4,3 ms** (7,3 µs por partícula) |
+| Pilha socada dentro do buraco | ~300 | 9 – 13 ms |
+
+`rebuildAll()` na carga: **125 ms** para 200 chunks. Reconstruir 2 chunks por
+quadro: **≤ 1 ms**.
+
+**Leitura honesta:** 600 partículas é o teto do preset baixa e não cabe num
+celular a 60 Hz (o aparelho é ~2–4× mais lento que este ambiente). O jogo reduz
+o orçamento sozinho quando o FPS cai abaixo de 30 **ou** a física passa de 8 ms,
+até o piso de 150, e mostra "orçamento reduzido" no painel de debug. A
+recomendação registrada é manter o preset baixa no celular.
+
+### 11.3 Campos para anotar (preencher no aparelho)
+
+| Campo | Desktop | Celular |
+| --- | --- | --- |
+| Aparelho / navegador / versão | | |
+| Qualidade usada | | |
+| FPS no painel de debug (parado) | | |
+| FPS escavando | | |
+| Partículas ativas / orçamento | | |
+| Tempo de carregamento até o jogo | | |
+| Já apareceu "orçamento reduzido"? | | |
+
+### 11.4 Checklist Etapa 2 — desktop (10 itens)
+
+| # | Item | Marca |
+| --- | --- | --- |
+| 1 | `Tab` troca caminhão ↔ escavadeira; a máquina que sai **fica parada no lugar** | ⏳ |
+| 2 | Câmera passa para a máquina nova sem "voar" pelo mapa | ⏳ |
+| 3 | Botão "Trocar" do HUD faz o mesmo e tem 44 px+ de alvo | ⏳ |
+| 4 | Escavar com a concha abre buraco no chão (chão não "volta" por cima) | ⏳ |
+| 5 | Terra sai da concha como grãos e torrões e forma monte | ⏳ |
+| 6 | Levantar e girar com terra na concha: parte da terra cai, parte fica | ⏳ |
+| 7 | Despejar em outro lugar: o monte fica e depois assenta no chão | ⏳ |
+| 8 | Torrão grande se desfaz quando cai de altura | ⏳ |
+| 9 | Debug mostra partículas, torrões, chunks refeitos, conversões, ms de física e FPS | ⏳ |
+| 10 | 2 minutos escavando: sem erro no console, sem travamento, FPS ≥ 30 | ⏳ |
+
+### 11.5 Checklist Etapa 2 — celular (8 itens)
+
+| # | Item | Marca |
+| --- | --- | --- |
+| 1 | Botão "Trocar" visível o tempo todo, sem sobrepor joystick/botões | ⏳ |
+| 2 | Trocar de máquina responde ao toque e a outra continua no lugar | ⏳ |
+| 3 | Escavar com joystick + lança/braço/caçamba ao mesmo tempo (multi-toque) | ⏳ |
+| 4 | Toque triplo no título abre o debug; toque triplo de novo fecha | ⏳ |
+| 5 | Escavar 30 s: FPS ≥ 30 no debug (anotar valor real) | ⏳ |
+| 6 | Partículas ativas no debug ficam dentro do orçamento mostrado | ⏳ |
+| 7 | Terra assenta e o buraco/monte permanecem depois de andar para longe | ⏳ |
+| 8 | 5 minutos escavando: sem travamento, telefone não esquenta além do normal | ⏳ |
+
+## 12. Itens "passou com problema" (ressalvas conhecidas)
 
 | Item | Ressalva | Situação |
 | --- | --- | --- |
@@ -281,13 +367,18 @@ Ambiente alvo: Android Chrome e iPhone Safari, em paisagem, mesmo Wi-Fi
 | Giro da torre | precisou 60 000 N·m e caçamba sem encostar no chão para girar em teste | ⚠️ corrigido no código |
 | Reabastecimento | `X` reboca e enche o tanque de graça (atalho de teste) | ⚠️ economia real na Etapa 3 |
 | Sem pausa | menu não pausa o mundo (é o especificado) | ⚠️ pode incomodar em jogo real |
-| Bundle 4,9 MB | primeiro carregamento em 3G/4G pode demorar | ⚠️ code splitting no roadmap |
+| Bundle 5,0 MB | primeiro carregamento em 3G/4G pode demorar | ⚠️ code splitting no roadmap |
+| Física da terra | 600 partículas custam 4,3 ms aqui e não cabem em celular a 60 Hz; auto-tune reduz até 150 | ⚠️ medido em Node, a confirmar no aparelho |
+| Colisor dos grãos | esfera de 0,72 do raio (0,10–0,12 m) para o empacotamento exigido ser possível | ⚠️ decidido e documentado na SPEC |
+| Terra atravessando o chão | partículas rápidas passavam pelo trimesh (sem espessura); resolvido com teto de 6 m/s, CCD ligado por partícula rápida e rede de segurança que devolve o volume | ⚠️ corrigido na bancada |
+| Caçamba apoiada no chão | com a concha aberta e mais pesada, o teste de física precisa acionar a caçamba no sentido que tem folga (o batente de 0,5 rad é alcançado apoiada) | ⚠️ teste ajustado, comportamento do jogo normal |
 
-## 12. Como repetir os testes
+## 13. Como repetir os testes
 
 ```bash
 npm install
-npm run check          # i18n + mundo + interface + física, tudo em Node
+npm run check          # i18n + mundo + interface + física + terra, tudo em Node
+npm run check:earth    # só a bancada de terra escavável (22 verificações)
 npm run build          # precisa terminar sem erro de TypeScript
 npm run dev -- --host  # abrir no desktop e no celular pela rede
 ```

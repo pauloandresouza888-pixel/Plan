@@ -59,6 +59,21 @@ bloqueando a porta 5173 (ou uma rede de convidados que isola os dispositivos).
 > Já na versão publicada (HTTPS), o link de preview do Arena também funciona: o
 > `vite.config.ts` libera os domínios `*.e2b.app` em `server.allowedHosts`.
 
+## Escavar terra (Etapa 2)
+
+1. Ligue o motor com `I` e troque para a escavadeira com `Tab` (ou o botão
+   **Trocar** no HUD do celular).
+2. Encoste a concha (boca) no chão com lança/braço e feche a caçamba: a terra
+   vira grãos e torrões dentro da concha, a 0,5 m³/s.
+3. Levante, gire com `Q`/`E` e abra a caçamba com `Y`/`H` para despejar. O monte
+   fica no chão e assenta (vira voxel) depois de 1,5 s parado.
+4. Escavar de novo no mesmo lugar funciona: a terra assentada volta a ser
+   partícula.
+
+Atalhos úteis: `F3`/`` ` `` (desktop) ou **toque triplo no título** (celular) abre
+o painel de debug, que mostra partículas ativas/orçamento, torrões, chunks
+refeitos no quadro, conversões, ms de física e FPS.
+
 ## Build de produção
 
 ```bash
@@ -91,6 +106,7 @@ npm run preview   # serve dist/ em http://localhost:4173 para conferir
 | Rebocar / consertar máquina ativa | `X` |
 | Seguir máquina (liga/desliga) | `C` |
 | Visão de cabine | `Z` |
+| Trocar de máquina (caminhão ↔ escavadeira) | `Tab` |
 | Menu | `Esc` |
 | Painel de debug | `F3` ou `` ` `` |
 | Órbita da câmera | arrastar com o mouse |
@@ -104,7 +120,8 @@ remapeamento é a próxima rodada (ver `docs/ROADMAP.md`).
 - **joystick virtual à esquerda**: acelerar/ré e esterço;
 - **painel à direita**: lança, braço, caçamba e giro (escavadeira) ou subir/descer
   a caçamba (caminhão) — botões grandes, alvo mínimo de 44 px;
-- **botões de sistema**: ignição, rebocar, menu e troca de máquina;
+- **botões de sistema**: ignição, rebocar, menu e **Trocar** (sempre visível);
+- **toque triplo no título** abre/fecha o painel de debug;
 - **arrastar a cena** gira a câmera; **pinça de dois dedos** dá zoom;
 - **“Seguir máquina”** e **“Visão de cabine”** ficam no canto superior da tela.
 
@@ -115,7 +132,8 @@ src/
   core/      rng, detecção de celular/qualidade, laço fixo, eventos, estado do jogo
   physics/   mundo Rapier, grupos de colisão, monitor de esforço/ruptura de juntas
   render/    renderizador, céu/nuvens, câmera orbital, formas básicas, paleta
-  world/     terreno com semente (malha + heightfield) e rochas dinâmicas
+  world/     terreno com semente, rochas, terra escavável (voxels, chunks, partículas)
+  config/    terra.ts: todos os números da terra escavável num lugar
   machines/  base comum, caminhão, escavadeira, motor diesel, pistões visuais
   input/     mapa de teclas, teclado, controles de toque
   ui/        HUD, menu, painel de debug, tela de carregamento, aviso de paisagem
@@ -126,10 +144,11 @@ scripts/
   world-smoke.ts     terreno/colisor/rochas/céu/câmera sem WebGL
   ui-smoke.ts        teste de fumaça da interface em jsdom
   i18n-check.ts      confere se todo texto usado existe em pt-BR.ts
+  earth-check.ts     bancada da terra (9 testes obrigatórios da Etapa 2)
   dom-env.ts         ambiente de navegador mínimo para os testes de interface
 docs/
   SPEC.md    especificação completa
-  ROADMAP.md etapas 2 a 5 e itens adiados
+  ROADMAP.md etapas 3 a 5 e itens adiados
   TESTES.md  checklist de testes e como rodar a bancada
 ```
 
@@ -139,13 +158,14 @@ mantém a porta aberta para rede/multiplayer mais adiante.
 
 ## Verificações automáticas (sem navegador)
 
-Quatro bancadas rodam em Node, sem abrir o jogo:
+Cinco bancadas rodam em Node, sem abrir o jogo:
 
 ```bash
-npm run check          # roda as quatro em sequência (78 verificações)
+npm run check          # roda as cinco em sequência (100 verificações)
 npm run check:physics  # 23 verificações de física (simulação real a 60 Hz)
 npm run check:world    # 25 verificações de terreno, rochas, céu e câmera
 npm run check:ui       # 30 verificações de interface/entrada/save (jsdom)
+npm run check:earth    # 22 verificações de terra escavável (voxels/partículas)
 npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
 ```
 
@@ -167,7 +187,12 @@ explicação de como a força das juntas é estimada.
   único arquivo — é o primeiro carregamento, depois fica em cache.
 - A força de reação das juntas é **estimada** (o Rapier 0.21 não expõe esse
   valor); a fórmula e o erro esperado estão documentados em `docs/TESTES.md`.
-- O terreno é sólido: não se escava terra nesta etapa.
+- A terra escavável é simulada com corpos rígidos de verdade: **600 partículas**
+  (preset baixa) custam ~4,3 ms de física por quadro aqui e não cabem num celular
+  a 60 Hz. O jogo reduz o orçamento sozinho quando o FPS cai (até 150) e o painel
+  de debug mostra o número real. Em celular, use a qualidade baixa.
+- A caçamba do caminhão ainda **não** recebe terra; a terra despejada fica no
+  chão como monte. Ver `docs/ROADMAP.md`.
 - A câmera de cabine é um ponto de vista fixo no assento, sem interiores
   modelados.
 

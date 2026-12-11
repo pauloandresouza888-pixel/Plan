@@ -16,6 +16,7 @@ export const ptBR = {
     terrain: 'Gerando o terreno...',
     machines: 'Montando as máquinas...',
     scene: 'Preparando o canteiro...',
+    soil: 'Preparando a terra escavável...',
     ready: 'Pronto!',
   },
 
@@ -42,6 +43,8 @@ export const ptBR = {
     tow: 'Rebocar',
     menu: 'Menu',
     ignition: 'Ignição',
+    switchMachine: 'Trocar',
+    switched: 'Máquina ativa: {machine}',
     follow: 'Seguir máquina',
     cabin: 'Visão de cabine',
     bed: 'Basculante',
@@ -55,6 +58,7 @@ export const ptBR = {
     brokenHint: 'Reboque a máquina (X) para consertar',
     cameraHint: 'Arraste para girar a câmera',
     help: 'I liga o motor · X reboça e conserta',
+    digHint: 'Abaixe a concha até o chão e puxe o braço para escavar',
   },
 
   controls: {
@@ -70,10 +74,11 @@ export const ptBR = {
     menu: 'Menu',
     follow: 'Seguir máquina',
     cabin: 'Visão de cabine',
+    switchMachine: 'Trocar máquina',
     debug: 'Painel de debug',
     orbit: 'Orbitar câmera',
     zoom: 'Zoom',
-    keyboardHelp: 'Teclado: WASD dirigir · R/F lança · T/G braço · Y/H caçamba · Q/E giro · V/B basculante · I ignição · X reboque · Esc menu · F3 debug',
+    keyboardHelp: 'Teclado: WASD dirigir · Tab trocar máquina · R/F lança · T/G braço · Y/H caçamba · Q/E giro · V/B basculante · I ignição · X reboque · Esc menu · F3 debug',
     touchHelp: 'Toque: joystick à esquerda · painel à direita · arraste a cena para girar a câmera',
   },
 
@@ -109,6 +114,13 @@ export const ptBR = {
     device: 'Dispositivo',
     desktop: 'computador',
     mobile: 'celular',
+    particles: 'Partículas',
+    clods: 'Torrões',
+    dirtyChunks: 'Voxels sujos',
+    rebuilt: 'Chunks no quadro',
+    conversions: 'Conversões',
+    soilVolume: 'Terra (m³)',
+    budget: 'Orçamento',
     hide: 'Tocar no título 3× para fechar',
   },
 

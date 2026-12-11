@@ -13,6 +13,18 @@ export interface DebugInfo {
   draws: number;
   quality: string;
   device: string;
+  /** Partículas ativas (grãos + torrões) e orçamento do preset. */
+  particles?: number;
+  clods?: number;
+  /** Chunks de voxels esperando reconstrução. */
+  dirtyChunks?: number;
+  /** Chunks reconstruídos neste quadro. */
+  rebuilt?: number;
+  /** Conversões voxel <-> partícula neste quadro. */
+  conversions?: number;
+  /** Volume total de terra (m³). */
+  soilVolume?: number;
+  budget?: number;
   extra?: string;
 }
 
@@ -38,6 +50,12 @@ export class DebugPanel {
       ['draws', ptBR.debug.draws],
       ['quality', ptBR.debug.quality],
       ['device', ptBR.debug.device],
+      ['particles', ptBR.debug.particles],
+      ['clods', ptBR.debug.clods],
+      ['dirty', ptBR.debug.dirtyChunks],
+      ['rebuilt', ptBR.debug.rebuilt],
+      ['conversions', ptBR.debug.conversions],
+      ['soil', ptBR.debug.soilVolume],
       ['extra', 'Info'],
     ];
     for (const [key, label] of fields) {
@@ -70,6 +88,13 @@ export class DebugPanel {
     this.lines.get('draws')!.textContent = `${info.draws}`;
     this.lines.get('quality')!.textContent = info.quality;
     this.lines.get('device')!.textContent = info.device;
+    this.lines.get('particles')!.textContent =
+      info.particles === undefined ? '—' : `${info.particles} / ${info.budget ?? '—'}`;
+    this.lines.get('clods')!.textContent = info.clods === undefined ? '—' : `${info.clods}`;
+    this.lines.get('dirty')!.textContent = info.dirtyChunks === undefined ? '—' : `${info.dirtyChunks}`;
+    this.lines.get('rebuilt')!.textContent = info.rebuilt === undefined ? '—' : `${info.rebuilt}`;
+    this.lines.get('conversions')!.textContent = info.conversions === undefined ? '—' : `${info.conversions}`;
+    this.lines.get('soil')!.textContent = info.soilVolume === undefined ? '—' : `${info.soilVolume.toFixed(1)} m³`;
     if (info.extra !== undefined) this.lines.get('extra')!.textContent = info.extra;
   }
 

@@ -91,7 +91,10 @@ export class TouchControls {
 
     // ---------- botões de sistema ----------
     const sys = el('div', 'sys-buttons');
+    // "Trocar" fica sempre visível, em qualquer máquina: é o único jeito de
+    // alternar entre caminhão e escavadeira no celular.
     const sysDefs: Array<{ action: ActionId; label: string; className?: string }> = [
+      { action: 'switchMachine', label: ptBR.hud.switchMachine, className: 'sys-switch' },
       { action: 'ignition', label: ptBR.hud.ignition, className: 'sys-ignition' },
       { action: 'tow', label: ptBR.hud.tow },
       { action: 'menu', label: ptBR.hud.menu },

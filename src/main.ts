@@ -22,6 +22,8 @@ import { Sky } from './render/sky';
 import { CameraRig } from './render/cameraRig';
 import { Terrain } from './world/terrain';
 import { Rocks } from './world/rocks';
+import { SoilSystem } from './world/soil';
+import { SOIL_CONFIG } from './config/terra';
 import { DieselEngine } from './machines/dieselEngine';
 import { Truck } from './machines/truck';
 import { Excavator } from './machines/excavator';
@@ -35,7 +37,7 @@ import { DebugPanel, deviceLabel } from './ui/debugPanel';
 import { LoadingScreen } from './ui/loading';
 import { PortraitGuard } from './ui/portraitGuard';
 import { SaveStore } from './save/storage';
-import { ptBR } from './i18n/pt-BR';
+import { ptBR, tFormat } from './i18n/pt-BR';
 
 const TERRAIN_SIZE = 64;
 const APP = document.getElementById('app') ?? document.body;
@@ -83,9 +85,22 @@ async function bootstrap(): Promise<void> {
   loading.setProgress(0.54);
   await nextFrame();
 
+  // Etapa 2: o miolo do mapa é uma grade de voxels escavável, então a malha e o
+  // colisor do terreno viram um anel em volta dela (heightfield não abre buraco).
+  const holeHalf = SOIL_CONFIG.enabled ? SOIL_CONFIG.areaSize / 2 : 0;
   const terrain = new Terrain({ seed: state.seed, size: TERRAIN_SIZE, cells: quality.terrainCells });
-  terrain.buildMesh(scene);
-  terrain.buildCollider(physics);
+  terrain.buildMesh(scene, holeHalf);
+  terrain.buildCollider(physics, holeHalf);
+
+  const soil = SOIL_CONFIG.enabled
+    ? new SoilSystem(scene, physics, terrain, quality, new Rng(state.seed ^ 0x51ed270b))
+    : null;
+  if (soil) {
+    loading.setText(ptBR.loading.soil);
+    loading.setProgress(0.6);
+    await nextFrame();
+    soil.build();
+  }
 
   // ---------- rochas ----------
   const rocks = new Rocks(scene, physics, terrain);
@@ -177,8 +192,18 @@ async function bootstrap(): Promise<void> {
     for (const id of MACHINE_IDS) machines[id].tow();
     rocks.dispose();
     rocks.build(quality.rockCount, new Rng(state.seed ^ 0x9e3779b9));
+    soil?.reset();
     events.emit('worldReset', {});
     hud.notifyMessage(ptBR.menu.resetWorld);
+  }
+
+  /** Alterna caminhão <-> escavadeira (Tab ou botão "Trocar" no celular). */
+  function switchMachine(): void {
+    const next: MachineId = state.activeMachine === 'truck' ? 'excavator' : 'truck';
+    selectMachine(next);
+    // A máquina anterior continua onde está, apenas sem comandos (NEUTRAL).
+    cameraRig.snap();
+    hud.notifyMessage(tFormat(ptBR.hud.switched, { machine: ptBR.machines[next] }));
   }
 
   function setMenuVisible(visible: boolean): void {
@@ -197,6 +222,7 @@ async function bootstrap(): Promise<void> {
     menu.setQuality(setting);
     rocks.dispose();
     rocks.build(quality.rockCount, new Rng(state.seed ^ 0x9e3779b9));
+    soil?.applyQuality(quality);
   }
 
   function handleActions(): void {
@@ -205,6 +231,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     if (input.consume('menu')) setMenuVisible(!menu.visible);
+    if (input.consume('switchMachine')) switchMachine();
     if (input.consume('debug')) save.setDebug(debug.toggle());
     if (input.consume('ignition')) {
       const machine = activeMachine();
@@ -225,6 +252,7 @@ async function bootstrap(): Promise<void> {
 
   // ---------- laço ----------
   const focusPoint = new THREE.Vector3();
+  const soilFocus = new THREE.Vector3();
   const cabinPos = new THREE.Vector3();
   const cabinQuat = new THREE.Quaternion();
   let frameDt = FIXED_DT;
@@ -245,6 +273,9 @@ async function bootstrap(): Promise<void> {
       physics.step();
 
       for (const id of MACHINE_IDS) machines[id].postStep(dt);
+
+      // Terra: escava com a concha, move partículas e reconstrói chunks sujos.
+      if (soil) soil.update(dt, soilFocus, excavator.digTools);
 
       for (const id of MACHINE_IDS) {
         const engine = machines[id].engine;
@@ -267,6 +298,7 @@ async function bootstrap(): Promise<void> {
 
       const machine = activeMachine();
       machine.focusPoint(focusPoint);
+      soilFocus.copy(focusPoint);
       machine.cabinTransform(cabinPos, cabinQuat);
       cameraRig.update(frameDt, focusPoint, cabinPos, cabinQuat);
       sky.followTarget(focusPoint.x, focusPoint.z);
@@ -291,7 +323,10 @@ async function bootstrap(): Promise<void> {
       });
       touch.setIgnition(engine.running);
 
+      if (soil) soil.autoTune(loop.stats.fps, frameDt, loop.stats.physicsMs);
+
       if (debug.visible) {
+        const soilStats = soil?.stats;
         debug.update({
           fps: loop.stats.fps,
           frameMs: loop.stats.frameMs,
@@ -301,6 +336,13 @@ async function bootstrap(): Promise<void> {
           draws: renderer.drawCalls,
           quality: quality.level,
           device: deviceLabel(mobile),
+          particles: soilStats?.particles,
+          clods: soilStats?.clods,
+          dirtyChunks: soilStats?.dirtyChunks,
+          rebuilt: soilStats?.rebuilt,
+          conversions: soilStats?.conversions,
+          soilVolume: soil?.volume().total,
+          budget: soilStats?.budget,
           extra: machine.jointSummary(),
         });
       }

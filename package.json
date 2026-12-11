@@ -10,8 +10,9 @@
     "check:physics": "rolldown scripts/physics-check.ts --format esm --platform node -o .tmp/physics-check.mjs && node .tmp/physics-check.mjs",
     "check:ui": "rolldown scripts/ui-smoke.ts --format esm --platform node --external jsdom -o .tmp/ui-smoke.mjs && node .tmp/ui-smoke.mjs",
     "check:i18n": "rolldown scripts/i18n-check.ts --format esm --platform node -o .tmp/i18n-check.mjs && node .tmp/i18n-check.mjs",
-    "check": "npm run check:i18n && npm run check:world && npm run check:ui && npm run check:physics",
-    "check:world": "rolldown scripts/world-smoke.ts --format esm --platform node -o .tmp/world-smoke.mjs && node .tmp/world-smoke.mjs"
+    "check": "npm run check:i18n && npm run check:world && npm run check:ui && npm run check:physics && npm run check:earth",
+    "check:world": "rolldown scripts/world-smoke.ts --format esm --platform node -o .tmp/world-smoke.mjs && node .tmp/world-smoke.mjs",
+    "check:earth": "rolldown scripts/earth-check.ts --format esm --platform node -o .tmp/earth-check.mjs && node .tmp/earth-check.mjs"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

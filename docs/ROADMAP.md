@@ -1,32 +1,47 @@
 # Obra Torta — roteiro (roadmap)
 
 O que falta, em que ordem e por quê. Cada item tem uma razão técnica ou de
-produto; nada aqui é enfeite. A entrega atual cobre **Etapas 0 e 1** (ver
+produto; nada aqui é enfeite. A entrega atual cobre **Etapas 0, 1 e 2** (ver
 `docs/SPEC.md`).
 
 ---
 
-## Etapa 2 — Terra e reação ao terreno
+## Etapa 2 — Terra e reação ao terreno ✅ (entregue)
 
-Objetivo: o canteiro deixar de ser um chão sólido e passar a reagir ao trabalho.
+Objetivo: o canteiro deixou de ser um chão sólido e passou a reagir ao trabalho.
 
-1. **Terra escavável em voxels/partículas** (o item mais caro do projeto).
-   - Proposta: campo de densidade em célula de ~0,4 m sobre um heightfield
-     “esculpível”; escavação remove células, e o material removido vira um corpo
-     dinâmico simples (pilha) ou é descartado com um multiplicador de volume.
-   - Por que não nesta rodada: custo de simulação e de memória no celular;
-     precisa de orçamento de tempo por quadro e de um sistema de LOD de terra.
-   - Riscos: contato da caçamba com heightfield deformado, custo de reconstruir
-     colisor, queda de FPS no Android.
-2. **Tração real por tipo de solo** (asfalto, barro, cascalho): tabela de atrito
+Entregue: grade de voxels de 0,25 m com chunks de 16³ e colisor trimesh por
+chunk; escavação pela concha (volume interno, 0,5 m³/s); grãos e torrões
+(compostos de 3–7 esferas) com assentamento de volta para voxel; orçamento de
+partículas por preset com auto-tune; conservação de volume conferida em bancada;
+painel de debug da terra; troca de máquina (`Tab`/botão) e debug por toque
+triplo. Detalhes e números em `docs/SPEC.md` §6.1 e `docs/TESTES.md` §11.
+
+### Adiado (declarado, fora desta entrega)
+
+| Item | Por que ficou para depois |
+| --- | --- |
+| **Caçamba do caminhão recebendo terra** | precisa de “recipiente” com volume próprio e de regra de descarga; o caminhão hoje só carrega rochas |
+| **Pá carregadeira** | máquina nova (garfo/concha frontal) — melhor depois do caminhão carregar terra |
+| **Contratos** | dependem de dinheiro/reputação e de um serviço medível (mover X m³) |
+| **Dinheiro** | hoje só existe o valor inicial no save; sem contratos não há o que comprar |
+| **Multiplayer** | exigiria servidor e física autoritativa; nada disso cabe na stack atual |
+| **Explosivos** | precisa de voxels com remoção em raio + dano em juntas; a base já permite |
+| **Editor de canteiro** | ferramenta grande; o mundo já é determinístico por semente |
+
+### Melhorias que ficam para depois (mesma etapa, não bloqueiam)
+
+1. **Tração real por tipo de solo** (asfalto, barro, cascalho): tabela de atrito
    por célula, aplicada como ajuste do atrito do colisor sob cada roda.
-3. **Partículas de poeira/fagulha** e **escala de intensidade de falha**:
+2. **Partículas de poeira/fagulha** e **escala de intensidade de falha**:
    pequena = poeira/faísca; grande = peças voando + fumaça. Partículas
    instanciadas com orçamento fixo por quadro (sem alocar).
-4. **Squash-and-stretch leve no impacto** (só visual, aplicado na malha, nunca no
+3. **Squash-and-stretch leve no impacto** (só visual, aplicado na malha, nunca no
    colisor).
-5. **Tanque de combustível e reabastecimento** com custo em dinheiro; hoje `X`
+4. **Tanque de combustível e reabastecimento** com custo em dinheiro; hoje `X`
    reboca/conserta de graça como atalho de teste.
+5. **Terra com LOD**: hoje o chunk distante continua com colisor trimesh; um LOD
+   de colisor (caixa por chunk cheio) cortaria custo no celular.
 
 ## Etapa 3 — Contratos, catálogo e progressão
 
