@@ -25,6 +25,7 @@ import { SOIL_GROUPS } from '../physics/collisionGroups';
 import { COLORS } from '../render/palette';
 import type { Rng } from '../core/rng';
 import { radiusForSphereVolume, SOIL_CONFIG, sphereVolume } from '../config/terra';
+import type { DigTool } from '../machines/machine';
 import type { SoilField } from './soilField';
 
 interface Grain {
@@ -93,6 +94,15 @@ export class SoilParticles {
   private budget = SOIL_CONFIG.budget.medium;
   private grainVolumeTotal = 0;
   private clodVolumeTotal = 0;
+  /**
+   * Zonas em que a terra solta **não** pode virar voxel: o interior e a casca da
+   * concha. Sem isto a terra que o jogador está carregando virava terreno fixo
+   * dentro da caçamba (e a caçamba "travava" com um bloco de terra dentro).
+   */
+  private readonly zones: Array<{ body: RigidBody; center: THREE.Vector3; half: THREE.Vector3 }> = [];
+  private readonly zoneLocal = new THREE.Vector3();
+  private readonly zoneQuat = new THREE.Quaternion();
+  private readonly zoneOffset = new THREE.Vector3();
 
   readonly stats: SoilParticleStats = {
     grains: 0,
@@ -165,6 +175,33 @@ export class SoilParticles {
 
   get volumeInClods(): number {
     return this.clodVolumeTotal;
+  }
+
+  /**
+   * Atualiza as zonas ocupadas pelas máquinas (concha). Chamado por
+   * `SoilSystem.update` antes da escavação.
+   */
+  setNoSettleZones(tools: readonly DigTool[]): void {
+    this.zones.length = 0;
+    for (const tool of tools) {
+      this.zones.push({ body: tool.body, center: tool.center.clone(), half: tool.half.clone() });
+    }
+  }
+
+  /** Verdadeiro se o ponto está dentro de uma concha (não pode assentar). */
+  insideMachine(x: number, y: number, z: number): boolean {
+    for (const zone of this.zones) {
+      const t = zone.body.translation();
+      const r = zone.body.rotation();
+      this.zoneQuat.set(r.x, r.y, r.z, r.w).invert();
+      this.zoneOffset.set(x - t.x, y - t.y, z - t.z).applyQuaternion(this.zoneQuat);
+      const dx = Math.abs(this.zoneOffset.x - zone.center.x);
+      const dy = Math.abs(this.zoneOffset.y - zone.center.y);
+      const dz = Math.abs(this.zoneOffset.z - zone.center.z);
+      // Folga: a terra que encosta na casca também não deve cristalizar.
+      if (dx <= zone.half.x + 0.12 && dy <= zone.half.y + 0.12 && dz <= zone.half.z + 0.12) return true;
+    }
+    return false;
   }
 
   // ---------- criação ----------
@@ -435,6 +472,9 @@ export class SoilParticles {
    * superfície: assim um grão parado em cima da máquina não vira voxel no ar.
    */
   private canSettleAt(x: number, y: number, z: number): boolean {
+    // Terra dentro da concha (ou encostada nela) continua solta: vira voxel só
+    // quando é depositada no chão, fora das máquinas.
+    if (this.insideMachine(x, y, z)) return false;
     const field = this.field;
     if (x < field.originX || z < field.originZ) return false;
     if (x >= field.originX + field.areaSize || z >= field.originZ + field.areaSize) return false;
@@ -484,15 +524,32 @@ export class SoilParticles {
     }
   }
 
-  /** Mantém o número de partículas dentro do orçamento do preset. */
+  /**
+   * Mantém o número de partículas dentro do orçamento do preset.
+   *
+   * Só converte partícula **parada** e **fora das máquinas**. Partícula em queda
+   * e terra dentro da concha não são congeladas para "fazer caber": nesse caso o
+   * orçamento é ultrapassado de propósito (por pouco) e novos grãos param de
+   * nascer até o número voltar. Foi assim que o defeito "a pilha vira bloco no
+   * ar" apareceu.
+   */
   private enforceBudget(focus: THREE.Vector3): void {
     while (this.count > this.budget) {
       let bestDist = -1;
       let bestKind: 'grain' | 'clod' = 'grain';
       let bestIndex = -1;
 
+      const eligible = (body: RigidBody, p: { x: number; y: number; z: number }): boolean => {
+        if (this.insideMachine(p.x, p.y, p.z)) return false;
+        if (body.isSleeping()) return true;
+        const v = body.linvel();
+        return Math.hypot(v.x, v.y, v.z) <= SOIL_CONFIG.settleSpeed * 2;
+      };
+
       for (let i = 0; i < this.grains.length; i++) {
-        const p = this.grains[i].body.translation();
+        const body = this.grains[i].body;
+        const p = body.translation();
+        if (!eligible(body, p)) continue;
         const d = (p.x - focus.x) ** 2 + (p.y - focus.y) ** 2 + (p.z - focus.z) ** 2;
         if (d > bestDist) {
           bestDist = d;
@@ -501,7 +558,9 @@ export class SoilParticles {
         }
       }
       for (let i = 0; i < this.clods.length; i++) {
-        const p = this.clods[i].body.translation();
+        const body = this.clods[i].body;
+        const p = body.translation();
+        if (!eligible(body, p)) continue;
         const d = (p.x - focus.x) ** 2 + (p.y - focus.y) ** 2 + (p.z - focus.z) ** 2;
         if (d > bestDist) {
           bestDist = d;
@@ -539,7 +598,8 @@ export class SoilParticles {
       const r = grain.body.rotation();
       this.quat.set(r.x, r.y, r.z, r.w);
       this.offset.set(t.x, t.y, t.z);
-      this.scale.set(grain.radius, grain.radius, grain.radius);
+      const visual = grain.radius * SOIL_CONFIG.grainVisualScale;
+      this.scale.set(visual, visual, visual);
       this.matrix.compose(this.offset, this.quat, this.scale);
       this.grainMesh.setMatrixAt(grains, this.matrix);
       grains++;
@@ -558,7 +618,8 @@ export class SoilParticles {
         this.offset.x += t.x;
         this.offset.y += t.y;
         this.offset.z += t.z;
-        this.scale.set(sphere.r, sphere.r, sphere.r);
+        const visual = sphere.r * SOIL_CONFIG.clodVisualScale;
+        this.scale.set(visual, visual, visual);
         this.matrix.compose(this.offset, this.quat, this.scale);
         this.clodMesh.setMatrixAt(clodInstances, this.matrix);
         clodInstances++;

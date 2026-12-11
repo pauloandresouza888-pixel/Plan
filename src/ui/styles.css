@@ -361,26 +361,47 @@ body {
 }
 
 /* ---------------- controles de toque ---------------- */
+/*
+ * Layout sem sobreposição por construção:
+ *  - esquerda: só o joystick;
+ *  - direita: UMA coluna flex (máquinas → ações secundárias → articulações).
+ * Nada aqui usa posicionamento absoluto independente, então dois controles não
+ * podem ocupar o mesmo lugar. Os tamanhos seguem o contêiner do jogo
+ * (`@container game`), não a tela do aparelho.
+ */
 .touch-ui {
   position: absolute;
   inset: 0;
   z-index: 30;
-  pointer-events: none;
   display: none;
+  pointer-events: none;
+  container-type: size;
+  container-name: game;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
 }
 
 .touch-ui.is-visible {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.stick-zone {
+  align-self: end;
+  justify-self: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 10px 16px;
 }
 
 .joystick {
-  position: absolute;
-  left: calc(18px + env(safe-area-inset-left));
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  width: 132px;
-  height: 132px;
+  position: relative;
+  width: 124px;
+  height: 124px;
   border-radius: 50%;
   background: rgba(16, 22, 34, 0.42);
   border: 2px solid rgba(255, 255, 255, 0.24);
@@ -393,9 +414,9 @@ body {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 58px;
-  height: 58px;
-  margin: -29px 0 0 -29px;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #ffd166, #e08a1c);
   border: 2px solid rgba(255, 255, 255, 0.5);
@@ -403,40 +424,169 @@ body {
   will-change: transform;
 }
 
-.action-pad {
-  position: absolute;
-  right: calc(14px + env(safe-area-inset-right));
-  bottom: calc(16px + env(safe-area-inset-bottom));
+.stick-label {
+  font-size: 9.5px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.dock {
+  align-self: stretch;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px 10px 10px 0;
+  max-height: 100%;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.dock > * {
+  pointer-events: auto;
+}
+
+.dock-machines {
   display: grid;
-  grid-template-columns: repeat(4, 54px);
-  grid-template-rows: repeat(2, 54px);
-  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.dock-machine {
+  appearance: none;
+  min-height: 38px;
+  min-width: 44px;
+  padding: 0 8px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(16, 22, 34, 0.62);
+  color: #d6e3f0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.dock-machine.is-active {
+  background: var(--amber);
+  border-color: #ffd166;
+  color: #2b1d00;
+}
+
+.dock-drawer-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.drawer-toggle {
+  appearance: none;
+  min-height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(16, 22, 34, 0.5);
+  color: #cfe0f1;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.drawer-toggle.is-open {
+  background: rgba(255, 183, 3, 0.22);
+  border-color: rgba(255, 183, 3, 0.6);
+  color: #ffe7b0;
+}
+
+.dock-drawer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  overflow-y: auto;
+  max-height: 42vh;
+  pointer-events: auto;
+}
+
+.dock-drawer[hidden] {
+  display: none;
+}
+
+.drawer-button {
+  appearance: none;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(16, 22, 34, 0.72);
+  color: var(--white);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.drawer-button.is-on {
+  background: var(--ok);
+  border-color: #a8f0c6;
+  color: #0b2a1b;
+}
+
+.action-pad {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(4, 52px);
+  grid-template-rows: repeat(2, 52px);
+  gap: 6px;
   pointer-events: auto;
 }
 
 .pad-button {
   appearance: none;
-  width: 54px;
-  height: 54px;
-  border-radius: 14px;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(16, 22, 34, 0.62);
+  background: rgba(16, 22, 34, 0.68);
   color: var(--white);
-  font-size: 20px;
-  line-height: 1;
   font-family: inherit;
+  line-height: 1;
   pointer-events: auto;
   touch-action: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1px;
   transition: transform 0.08s ease, background 0.12s ease;
+}
+
+.pad-icon {
+  font-size: 17px;
+}
+
+.pad-label {
+  font-size: 9px;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: #c9d8e8;
 }
 
 .pad-button.is-down {
   background: var(--amber);
-  color: #2b1d00;
   transform: scale(0.94);
+}
+
+.pad-button.is-down .pad-label {
+  color: #2b1d00;
 }
 
 .touch-ui[data-machine='truck'] .pad-button[data-group='excavator'],
@@ -445,67 +595,64 @@ body {
 }
 
 .touch-ui[data-machine='truck'] .action-pad {
-  grid-template-columns: repeat(2, 54px);
-  grid-template-rows: repeat(1, 54px);
+  grid-template-columns: repeat(2, 52px);
+  grid-template-rows: repeat(1, 52px);
 }
 
-.sys-buttons {
-  position: absolute;
-  right: calc(14px + env(safe-area-inset-right));
-  top: calc(84px + env(safe-area-inset-top));
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  pointer-events: auto;
+/* Contêineres baixos: tudo encolhe junto, até o piso de 44 px de alvo. */
+@container game (max-height: 400px) {
+  .dock {
+    gap: 4px;
+    padding: 4px 8px 8px 0;
+  }
+
+  .action-pad {
+    grid-template-columns: repeat(4, 46px);
+    grid-template-rows: repeat(2, 46px);
+  }
+
+  .pad-button {
+    width: 46px;
+    height: 46px;
+  }
+
+  .pad-icon {
+    font-size: 15px;
+  }
+
+  .pad-label {
+    font-size: 8.5px;
+  }
+
+  .joystick {
+    width: 108px;
+    height: 108px;
+  }
+
+  .joystick-knob {
+    width: 48px;
+    height: 48px;
+    margin: -24px 0 0 -24px;
+  }
+
+  .dock-machine,
+  .drawer-button {
+    min-height: 44px;
+  }
 }
 
-.sys-button {
-  appearance: none;
-  min-height: 46px;
-  min-width: 96px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(16, 22, 34, 0.66);
-  color: var(--white);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  pointer-events: auto;
-  touch-action: none;
-}
+@container game (max-height: 340px) {
+  .dock-machine {
+    min-height: 34px;
+  }
 
-.sys-button.is-on {
-  background: var(--ok);
-  border-color: #a8f0c6;
-  color: #0b2a1b;
-}
+  .drawer-toggle {
+    min-height: 30px;
+  }
 
-.cam-buttons {
-  position: absolute;
-  right: calc(14px + env(safe-area-inset-right));
-  top: calc(240px + env(safe-area-inset-top));
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  pointer-events: auto;
-}
-
-.cam-button {
-  appearance: none;
-  min-height: 44px;
-  min-width: 96px;
-  padding: 0 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(16, 22, 34, 0.55);
-  color: #d6e3f0;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  pointer-events: auto;
-  touch-action: none;
+  .stick-label {
+    display: none;
+  }
 }
 
 /* ---------------- menu ---------------- */
@@ -721,47 +868,41 @@ body {
   }
 }
 
-/* ---------------- ajustes por tela ---------------- */
+/* ---------------- ajustes por tela (retrocompatível) ---------------- */
 @media (max-height: 460px) {
   .hud-top-left {
-    width: min(230px, 40vw);
-    padding: 8px 10px 9px;
-    gap: 6px;
+    width: min(210px, 34vw);
+    padding: 7px 9px 8px;
+    gap: 5px;
   }
 
   .game-title small {
     display: none;
   }
 
-  .joystick {
-    width: 112px;
-    height: 112px;
+  .game-title span {
+    font-size: clamp(16px, 2.6vw, 21px);
   }
 
-  .joystick-knob {
-    width: 50px;
-    height: 50px;
-    margin: -25px 0 0 -25px;
+  .gauge-bar {
+    height: 7px;
   }
+}
 
+@media (max-height: 400px) {
   .action-pad {
-    grid-template-columns: repeat(4, 48px);
-    grid-template-rows: repeat(2, 48px);
-    gap: 6px;
+    grid-template-columns: repeat(4, 46px);
+    grid-template-rows: repeat(2, 46px);
   }
 
   .pad-button {
-    width: 48px;
-    height: 48px;
-    font-size: 17px;
+    width: 46px;
+    height: 46px;
   }
 
-  .sys-buttons {
-    top: calc(70px + env(safe-area-inset-top));
-  }
-
-  .cam-buttons {
-    top: calc(210px + env(safe-area-inset-top));
+  .joystick {
+    width: 108px;
+    height: 108px;
   }
 }
 

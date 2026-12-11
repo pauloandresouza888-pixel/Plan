@@ -32,12 +32,13 @@ Comandos disponíveis:
 
 ```bash
 npm run build          # tsc --noEmit + vite build
-npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
+npm run check:i18n     # 82 referências de texto conferidas contra pt-BR.ts
 npm run check:world    # 25 verificações de terreno/rochas/céu/câmera
-npm run check:ui       # 30 verificações da interface/entrada em jsdom
-npm run check:physics  # 23 verificações de física em Node (simulação real)
+npm run check:ui       # 35 verificações da interface/entrada/layout em jsdom
+npm run check:physics  # 24 verificações de física em Node (simulação real)
 npm run check:earth    # 29 verificações de terra escavável em Node
-npm run check          # as cinco em sequência (107 verificações)
+npm run check:operacao # 26 verificações de operação com o jogo inteiro
+npm run check          # todas em sequência (139 verificações)
 ```
 
 ## 3. Bancada de física — 23 verificações ✅
@@ -138,7 +139,7 @@ topologia do que costuma quebrar o jogo antes do primeiro quadro renderizado.
 
 Rodar: `npm run check:world`.
 
-## 5. Teste de fumaça da interface — 30 verificações ✅
+## 5. Teste de fumaça da interface — 35 verificações ✅
 
 `scripts/ui-smoke.ts` monta o DOM com jsdom, instancia HUD, menu, painel de
 debug, tela de carregamento, aviso de paisagem, controles de toque, teclado,
@@ -151,17 +152,18 @@ estado de entrada e save. O que ele garante:
 | Menu | 4 | abrir/fechar, dinheiro formatado, botão de qualidade dispara o handler |
 | Debug | 2 | abre e mostra FPS, corpos, juntas e ms de física |
 | Paisagem | 2 | retrato bloqueia no celular, paisagem libera |
-| Toque | 3 | 15 botões montados, todos com rótulo acessível, troca de máquina/ignição |
+| Toque | 3 | 18 botões montados, todos com rótulo acessível, troca de máquina/ignição |
+| Layout mobile (CSS) | 5 | painel direito é coluna flex (sem absolutos sobrepostos), grade de articulações, alvos ≥ 44 px, safe-area + `@container`, HUD compacto |
 | Entrada | 8 | W acelera, D esterça, soltar zera, Q gira, I é ação de borda, Esc, joystick, releaseAll |
 | Save | 3 | dinheiro inicial, qualidade persiste, reset volta ao padrão do aparelho |
 
 Rodar: `npm run check:ui`.
 
-## 6. Textos (i18n) — 70 referências ✅
+## 6. Textos (i18n) — 82 referências ✅
 
 `npm run check:i18n` percorre todo `src/` procurando `ptBR.a.b` e confirma que a
 chave existe no objeto real de `src/i18n/pt-BR.ts`. Resultado:
-**70 referências, 0 faltando.** Pega erro de digitação que apareceria como
+**82 referências, 0 faltando.** Pega erro de digitação que apareceria como
 "undefined" na tela.
 
 Complementos conferidos por inspeção (grep, não automatizado):
@@ -169,6 +171,58 @@ Complementos conferidos por inspeção (grep, não automatizado):
 - nenhum `Math.random` no código (só `core/rng.ts` com semente) — determinismo;
 - nenhum `TODO`/`FIXME`/`HACK` pendente em `src/` ou `scripts/`;
 - todo texto visível vem de `ptBR` (nenhuma string de interface solta).
+
+## 6.1 Operação com o jogo inteiro — 26 verificações ✅ (correção da Etapa 2)
+
+`scripts/operacao-check.ts` é a bancada criada para o teste que reprovou no
+celular. Ela monta **o jogo** (mundo, terreno, terra, caminhão, escavadeira) e
+entra pelo **joystick e pelos botões de toque** — não por comandos sintéticos.
+Cada ciclo roda `update` → `physics.step` → `postStep` → `soil.update` →
+`syncVisuals`, como no navegador.
+
+### Causas confirmadas × correção (medidas, não hipóteses)
+
+| Defeito relatado | Causa confirmada (medida) | Correção | Prova |
+| --- | --- | --- | --- |
+| Escavadeira não anda com o joystick | O colisor vivo da base era um cubo com atrito médio: a força aplicada no centro não vencia o atrito; medido 0,02 m em 2 s | Impulso no ponto de contato de cada esteira + `roundCuboid` + atrito combinado mínimo | `check:operacao` §1: 2,11 m para a frente, 2,20 m de ré, 41° de curva, 98° de giro no lugar em 2 s |
+| Caçamba encosta e fica presa | Não era torque: com os colisores da concha desligados (só diagnóstico) ela subia até 4,78 m; com eles, ficava em 0,31 m. Era atrito dos grãos empilhados entre a casca e o chão | Grãos maiores (menos corpos), atrito 0,45, passo de liberação da casca e `shoveGrains` no levantamento | §4: corta 0,203 m³ e sobe de 0,46 m para 5,20 m; §5: 5 ciclos, 0 juntas rompidas |
+| Torre gira mas a hidráulica quase não levanta o braço | Limites de curso errados (lança não descia, braço não recolhia) e **motor de velocidade sem efeito no braço**: `arm:+1`/`arm:-1` davam o mesmo movimento (queda) | Cursos −0,95..1,35 / −1,9..0,9 / −1,35..1,0 e **válvula de retenção** (curso bloqueado no ângulo em que a alavanca foi solta) | §2: solta a alavanca e a concha assenta 0,79 m e para; §5: levantou a 4,8 m carregada |
+| Caçamba quebrada presa no chão e pistão virou haste cinza | Junta rompia por esforço de **batente** (comando travado) e o pistão continuava desenhado entre peças separadas | Válvula de alívio (sem dano quando travada e sem choque) + pistão com curso medido e `torn` (some ao romper) | §6: desenho = fixação (diferença 0,0 m) e, após ruptura, `torn=true`/invisível |
+| Botões sobrepostos | Blocos absolutos independentes (`sys-buttons`, `cam-buttons`, “Trocar”) no mesmo canto | Uma coluna flex à direita + painel “Mais” recolhível + seletor com dois botões | §9: coluna única; auditoria de CSS no `check:ui` |
+| Terra dura com torrões grandes | Grãos 0,26 m de raio e atrito 0,58 (bloqueava a concha) | Grãos 0,15–0,19 m, visual 0,38, atrito 0,45, `digRate` 0,8 m³/s | §5: 101 grãos carregados e 94 despejados nos 5 ciclos |
+
+### Números da última execução
+
+| Verificação | Resultado medido |
+| --- | --- |
+| Joystick para a frente | ✅ 2,11 m em 2 s (1,08 m/s), Δz −2,11 m |
+| Joystick para trás | ✅ 2,20 m em 2 s |
+| Curva com drive=1, steer=0,8 | ✅ 41° em 2,5 s |
+| Giro no próprio lugar | ✅ 98°, deslocamento 0,33 m |
+| Soltar o joystick | ✅ comando 0,00/0,00 m/s, 1,04 → 0,00 m/s |
+| Soltar a alavanca da lança | ✅ concha 2,51 → 1,72 → 1,71 m (assenta e para) |
+| Giro da torre × direção das esteiras | ✅ base variou 0,7°, torre 139° |
+| Andar depois de girar a torre | ✅ 1,65 m, componente frente −1,29 m |
+| Encosta e corta | ✅ 0,203 m³, dentes a 0,01 m |
+| Recua e levanta | ✅ 0,46 → 5,20 m |
+| Cinco ciclos | ✅ 0 juntas rompidas, 0,72 m³ manipulados |
+| Carga e despejo nos ciclos | ✅ 16 grãos carregados, 16 despejados |
+| Volume conservado | ✅ erro 8,2e−6 m³ = 0,0000 % do mapa e 0,00 % do volume manipulado |
+| Pistões (8 poses) | ✅ desenho = fixação (diferença 0,0 m), maior comprimento 2,23 m |
+| Junta rompida | ✅ `bucket` solto, pistão `torn`, invisível |
+| Terra na concha | ✅ 8 grãos; 4 s depois o grão preso continua ativo |
+| Controle da conversão | ✅ grão no chão fora das máquinas volta a ser voxel (25 conversões/10 s) |
+| Caminhão | ✅ 11,97 m em 2,5 s (sem regressão) |
+| NaN | ✅ 0 valores inválidos |
+| Multitouch | ✅ drive 0,90 com o dedo no joystick e boom 1,00 no botão ao mesmo tempo; 0 eventos de toque dos controles no canvas; soltar um dedo não solta o outro |
+
+### O que esta bancada **não** prova
+
+- **Nada de navegador ou aparelho real.** Layout de toque foi conferido por
+  auditoria do CSS (coluna flex, grade, 44 px, safe-area, `@container`) e por
+  jsdom; **não** foi visto em 844×390 nem em 740×360 de verdade.
+- FPS de celular. As medições são em Node/x86.
+- Que os botões ficam bonitos: isso é olho no aparelho.
 
 ## 7. Build e entrega ✅
 

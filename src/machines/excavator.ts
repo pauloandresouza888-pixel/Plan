@@ -38,6 +38,22 @@ const ARM_SPEED = 1.05;
 const BUCKET_SPEED = 1.25;
 const SLEW_SPEED = 1.25;
 
+// ---------- locomoção por esteiras (tração diferencial) ----------
+// Não é animação nem teleporte: são forças aplicadas nos dois pontos de contato
+// das esteiras, na direção da base (a torre pode estar girada, a direção não
+// muda). O controlador é proporcional à velocidade: cada esteira persegue a
+// velocidade pedida e o excesso vira força até o limite de aderência.
+const TRACK_GAUGE = 1.05; // distância do centro da base até cada esteira (m)
+const TRACK_CONTACT_DROP = 0.43; // altura do ponto de contato abaixo do centro (m)
+const MAX_TRACK_SPEED = 1.5; // m/s (~5,4 km/h, velocidade de escavadeira)
+const TRACK_FORCE = 20000; // tração máxima por esteira (N)
+const TRACK_GAIN = 24000; // N por m/s de erro de velocidade
+const TRACK_BRAKE_GAIN = 34000; // freio ao soltar o comando (N por m/s)
+const TRACK_BRAKE_FORCE = 22000; // limite do freio por esteira (N)
+const TRACK_LATERAL_GAIN = 9000; // resistência à deriva lateral (N por m/s)
+const TRACK_LATERAL_FORCE = 14000;
+const TRACK_YAW_DAMPING = 7000; // N·m por rad/s (evita rodar para sempre)
+
 const BASE_CENTER_Y = 0.47; // centro da base já assentado no chão
 const UPPER_OFFSET = 1.28; // altura da torre acima do centro da base
 
@@ -58,6 +74,14 @@ export class Excavator extends Machine {
   private bucket!: RigidBody;
   private slew!: ImpulseJoint;
   private boomJoint!: ImpulseJoint;
+  /**
+   * Ângulo retido de cada junta hidráulica (rad). Quando a alavanca volta ao
+   * centro, o motor passa de "velocidade" para "posição" nesta referência:
+   * é a válvula de retenção do cilindro segurando a carga. Medido antes da
+   * correção: soltar o botão derrubava a concha de 4,44 m para 3,05 m em 1 s.
+   */
+  private readonly holdAngle = { boom: 0, arm: 0, bucket: 0 };
+  private readonly heldPrev = { boom: true, arm: true, bucket: true };
   private armJoint!: ImpulseJoint;
   private bucketJoint!: ImpulseJoint;
   private readonly terrain: Terrain;
@@ -67,6 +91,19 @@ export class Excavator extends Machine {
   private readonly bucketColliders: RAPIER.Collider[] = [];
   /** Alavanca de comando acionada neste quadro (só então a concha escava). */
   private operating = false;
+  /** Velocidades pedidas às esteiras (m/s), para diagnóstico e testes. */
+  private trackTargetLeft = 0;
+  private trackTargetRight = 0;
+  /** Pontos de contato das esteiras no último passo (diagnóstico). */
+  private readonly trackContactLeft = new THREE.Vector3();
+  private readonly trackContactRight = new THREE.Vector3();
+  private readonly driveQuat = new THREE.Quaternion();
+  private readonly driveForward = new THREE.Vector3();
+  private readonly driveRight = new THREE.Vector3();
+  private readonly driveVelocity = new THREE.Vector3();
+  private readonly driveArm = new THREE.Vector3();
+  private readonly driveForce = new THREE.Vector3();
+  private readonly driveImpulse = new THREE.Vector3();
   private readonly pa1 = new THREE.Vector3();
   private readonly pa2 = new THREE.Vector3();
   private readonly pa3 = new THREE.Vector3();
@@ -113,10 +150,23 @@ export class Excavator extends Machine {
         .setLinearDamping(0.2),
     );
     this.base = base;
+    // Atrito do chassi com o chão: baixo de propósito. A tração das esteiras é
+    // modelada por impulsos no ponto de contato (ver driveTracks), e o atrito
+    // estático do colisor brigaria com ela: com μ = 1 o peso de 7 t exigia 70 kN
+    // só para começar a deslizar (medido: 0,00 m em 2 s com 40 kN de tração).
+    // Com μ = 0,10 a força das esteiras manda no movimento e o freio/amortecedor
+    // lateral do controlador segura a máquina parada quando o comando é solto.
+    // `roundCuboid`: as arestas arredondadas deslizam sobre o trimesh dos chunks
+    // de terra (uma caixa de aresta viva engata nas costuras dos triângulos e a
+    // máquina não sai do lugar sobre o chão escavável).
     this.physics.createCollider(
-      RAPIER.ColliderDesc.cuboid(1.4, 0.45, 1.9)
+      RAPIER.ColliderDesc.roundCuboid(1.36, 0.41, 1.86, 0.04)
         .setDensity(600)
-        .setFriction(1.0)
+        .setFriction(0.1)
+        // Regra `Min`: sem isso o Rapier combina o atrito do chassi com o do
+        // terreno (média) e o valor final ficava alto o bastante para segurar
+        // 40 kN de tração.
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(group),
       base,
     );
@@ -228,8 +278,11 @@ export class Excavator extends Machine {
       boom,
     );
     this.boomJoint.setContactsEnabled(false);
-    // Sem queda livre da lança: o limite inferior mantém a caçamba bem acima do chão.
-    this.boomJoint.setLimits(-0.45, 1.25);
+    // Curso da lança. O limite inferior antigo (-0,45) deixava a concha ~0,2 m
+    // acima do chão e "descer a lança" não fazia nada (medido: 0,03 m em 2 s):
+    // era impossível apoiar a concha para escavar. -0,95 permite encostar no
+    // terreno sem enterrar a torre.
+    this.boomJoint.setLimits(-0.95, 1.35);
     this.boomJoint.configureMotorModel(RAPIER.MotorModel.ForceBased);
     this.boomJoint.setMotorMaxForce(BOOM_FORCE);
     this.boomJoint.configureMotorVelocity(0, 200000);
@@ -270,9 +323,9 @@ export class Excavator extends Machine {
       arm,
     );
     this.armJoint.setContactsEnabled(false);
-    // Limite inferior folgado: com o braço todo dobrado a caçamba encostava no chão
-    // e o atrito travava o giro da torre.
-    this.armJoint.setLimits(-1.75, 0.6);
+    // Curso do braço: -1,9 (esticado para baixo) a 0,9 (recolhido). O limite
+    // antigo (0,6) travava o recolhimento e o braço "não levantava".
+    this.armJoint.setLimits(-1.9, 0.9);
     this.armJoint.configureMotorModel(RAPIER.MotorModel.ForceBased);
     this.armJoint.setMotorMaxForce(ARM_FORCE);
     this.armJoint.configureMotorVelocity(0, 140000);
@@ -350,7 +403,10 @@ export class Excavator extends Machine {
       bucket,
     );
     this.bucketJoint.setContactsEnabled(false);
-    this.bucketJoint.setLimits(-1.8, 0.5);
+    // Curso da concha: abre até -1,35 (despejar) e fecha até 1,0 (encher).
+    // Antes ia de -1,8 a 0,5 e a concha passava do ponto: virava de boca para
+    // cima e raspava o chão com a casca em vez dos dentes.
+    this.bucketJoint.setLimits(-1.35, 1.0);
     this.bucketJoint.configureMotorModel(RAPIER.MotorModel.ForceBased);
     this.bucketJoint.setMotorMaxForce(BUCKET_FORCE);
     this.bucketJoint.configureMotorVelocity(0, 60000);
@@ -409,66 +465,241 @@ export class Excavator extends Machine {
     // ---------- pistões visuais ----------
     const pistonBarrel = this.newMaterial(COLORS.piston);
     const pistonRod = this.newMaterial(COLORS.pistonRod);
-    const boomPiston = new Piston(pistonBarrel, pistonRod, 1.1);
-    const armPiston = new Piston(pistonBarrel, pistonRod, 0.9);
-    const bucketPiston = new Piston(pistonBarrel, pistonRod, 0.8);
+    // Curso limitado: o desenho satura em vez de virar uma haste de metros.
+    // Faixas medidas nas poses reais (gancho -> pino, em metros): lança
+    // 1,02..1,36 · braço 1,30..2,20 · caçamba 0,66..0,91. Os limites ficam
+    // além dessas faixas, então o desenho acompanha os pontos de fixação em uso
+    // normal e só satura em situação impossível — nunca vira haste esticada.
+    const boomPiston = new Piston(pistonBarrel, pistonRod, { minLength: 0.3, maxLength: 1.55 });
+    const armPiston = new Piston(pistonBarrel, pistonRod, { minLength: 1.1, maxLength: 2.45 });
+    const bucketPiston = new Piston(pistonBarrel, pistonRod, { minLength: 0.5, maxLength: 1.15 });
     this.group.add(boomPiston.object, armPiston.object, bucketPiston.object);
     this.pistons.push(boomPiston, armPiston, bucketPiston);
 
-    // Volume interno da concha (já com o recuo das paredes): é só isso que a
-    // terra escavável pode remover.
+    // Ferramenta de escavação: volume interno + borda de corte (dentes). O corte
+    // segue a trajetória real dessa borda entre dois passos (world/soil.ts), em
+    // vez de uma expansão fixa para baixo no eixo do mundo.
     const margin = SOIL_CONFIG.bucketMargin;
     this.toolList.length = 0;
     this.toolList.push({
       body: bucket,
-      // Volume de escavação = a concha inteira (casca + interior) com folga. O
-      // interior sozinho não funciona: a casca é espessa e para na terra antes de
-      // o interior chegar numa célula. Como a casca é o que raspa e quebra o
-      // solo, é ela (mais uma folga) que define o que sai.
       center: new THREE.Vector3(0, 0, 0),
       half: new THREE.Vector3(
         BUCKET_HALF_X - margin,
         BUCKET_HALF_Y - margin,
         BUCKET_HALF_Z - margin,
       ),
-      bite: new THREE.Vector3(0, SOIL_CONFIG.bucketBiteDown, SOIL_CONFIG.bucketBiteForward),
+      // Quatro pontos ao longo da borda de corte, na ponta dos dentes (boca = +z
+      // local, fundo da concha embaixo).
+      edge: [-0.45, -0.15, 0.15, 0.45].map((x) => new THREE.Vector3(x, -BUCKET_HALF_Y - 0.02, BUCKET_HALF_Z + 0.03)),
+      cutRadius: SOIL_CONFIG.cutRadius,
     });
   }
 
   protected engineLoad(controls: MachineControls): number {
-    const total = Math.abs(controls.boom) + Math.abs(controls.arm) + Math.abs(controls.bucket) + Math.abs(controls.slew);
-    return Math.min(1, total * 0.32);
+    const levers = Math.abs(controls.boom) + Math.abs(controls.arm) + Math.abs(controls.bucket) + Math.abs(controls.slew);
+    const tracks = Math.abs(controls.drive) + Math.abs(controls.steer);
+    return Math.min(1, levers * 0.3 + tracks * 0.22);
   }
 
   protected onUpdate(dt: number, controls: MachineControls): void {
     void dt;
-    const power = this.engine.running ? this.engine.powerFactor : 0.1;
-    // Escavar exige comando: com as alavancas soltas a concha não come o chão
-    // parada (só o peso apoiado), que era o que afundava a máquina sozinha.
-    // Junta rompida: a concha volta a colidir com o chão (senão cairia
-    // atravessando o terreno) e para de escavar.
+
+    // Junta rompida: a concha volta a colidir como peça normal (senão cairia
+    // atravessando o terreno, já que a concha colide com o chão escavável) e
+    // para de escavar.
     if (this.brokenCount > 0 && this.bucketColliders.length > 0) {
       for (const collider of this.bucketColliders) collider.setCollisionGroups(machineGroups(GROUP_MACHINE_B));
       this.bucketColliders.length = 0;
     }
+
+    // ---------- locomoção por esteiras ----------
+    this.driveTracks(controls, dt);
+
+    // ---------- hidráulica ----------
+    const running = this.engine.running;
+    // Com o motor ligado, força e velocidade acompanham a pressão hidráulica;
+    // desligado resta só o peso e um resíduo, como numa máquina morta.
+    const hydraulic = running ? 0.45 + 0.55 * this.engine.pressure : 0.12;
+
+    // Escavar exige motor ligado, pressão e comando de corte (lança/braço/concha).
+    // Alavanca solta não remove terra: era o que fazia a máquina afundar sozinha.
     this.operating =
-      Math.abs(controls.boom) + Math.abs(controls.arm) + Math.abs(controls.bucket) + Math.abs(controls.slew) > 0.01;
+      running &&
+      this.engine.pressure > 0.25 &&
+      Math.abs(controls.boom) + Math.abs(controls.arm) + Math.abs(controls.bucket) > 0.01;
+
+    // Desprendimento: com comando de levantar, a concha abre folga na terra que
+    // a prende (é o que uma escavadeira faz ao puxar a lança/braço). Sem isso a
+    // concha cheia dentro da vala ficava presa no teto de terra.
+    const lifting = Math.max(0, controls.boom) + Math.max(0, -controls.arm) > 0.3;
+    for (const tool of this.toolList) {
+      tool.breakout = lifting ? 0.2 : 0;
+      tool.dump = controls.bucket < -0.2;
+    }
+
+    // ---------- válvulas de retenção ----------
+    // Medição que motivou isto: com a lança levantada e os botões soltos, a
+    // concha caía de 4,44 m para 3,05 m em 1 s — o motor de velocidade zero não
+    // segurava o peso. Uma válvula de retenção de verdade simplesmente mantém o
+    // cilindro na posição; aqui isso é um servo de posição no ângulo em que a
+    // alavanca foi solta (o motor de velocidade continua comandando o movimento).
+    const angleBoom = this.relativeAngle(this.upper, this.boom);
+    const angleArm = this.relativeAngle(this.boom, this.arm);
+    const angleBucket = this.relativeAngle(this.arm, this.bucket);
+    const LOCK = 0.06;
+    const HOLD_BAND = 0.05;
+    const boomHeld = Math.abs(controls.boom) < HOLD_BAND;
+    const armHeld = Math.abs(controls.arm) < HOLD_BAND;
+    const bucketHeld = Math.abs(controls.bucket) < HOLD_BAND;
+    // A referência é o ângulo em que a alavanca foi solta (aresta de soltura),
+    // não o ângulo de montagem: sem isso o servo puxava a peça de volta para a
+    // pose inicial assim que o jogador soltava o botão.
+    if (!boomHeld) this.holdAngle.boom = angleBoom;
+    else if (!this.heldPrev.boom) this.holdAngle.boom = angleBoom;
+    if (!armHeld) this.holdAngle.arm = angleArm;
+    else if (!this.heldPrev.arm) this.holdAngle.arm = angleArm;
+    if (!bucketHeld) this.holdAngle.bucket = angleBucket;
+    else if (!this.heldPrev.bucket) this.holdAngle.bucket = angleBucket;
+    this.heldPrev.boom = boomHeld;
+    this.heldPrev.arm = armHeld;
+    this.heldPrev.bucket = bucketHeld;
 
     if (this.slew.isValid()) {
-      this.slew.setMotorMaxForce(SLEW_FORCE * power);
-      this.slew.configureMotorVelocity(controls.slew * SLEW_SPEED, 22000);
+      this.slew.setMotorMaxForce(SLEW_FORCE * hydraulic);
+      this.slew.configureMotorVelocity(controls.slew * SLEW_SPEED * hydraulic, 22000);
     }
     if (this.boomJoint.isValid()) {
-      this.boomJoint.setMotorMaxForce(BOOM_FORCE * power);
-      this.boomJoint.configureMotorVelocity(controls.boom * BOOM_SPEED, 200000);
+      this.boomJoint.setMotorMaxForce(BOOM_FORCE * hydraulic);
+      if (boomHeld) {
+        this.boomJoint.setLimits(this.holdAngle.boom - LOCK, this.holdAngle.boom + LOCK);
+        this.boomJoint.configureMotorVelocity(0, 200000);
+      } else {
+        this.boomJoint.setLimits(-0.95, 1.35);
+        this.boomJoint.configureMotorVelocity(controls.boom * BOOM_SPEED * hydraulic, 200000);
+      }
     }
     if (this.armJoint.isValid()) {
-      this.armJoint.setMotorMaxForce(ARM_FORCE * power);
-      this.armJoint.configureMotorVelocity(controls.arm * ARM_SPEED, 140000);
+      this.armJoint.setMotorMaxForce(ARM_FORCE * hydraulic);
+      if (armHeld) {
+        this.armJoint.setLimits(this.holdAngle.arm - LOCK, this.holdAngle.arm + LOCK);
+        this.armJoint.configureMotorVelocity(0, 140000);
+      } else {
+        this.armJoint.setLimits(-1.9, 0.9);
+        this.armJoint.configureMotorVelocity(controls.arm * ARM_SPEED * hydraulic, 140000);
+      }
     }
+    // Válvula de alívio: alavanca acionada e junta sem velocidade = travada.
+    // O esforço vem do batente hidráulico e não deve virar dano (era o que
+    // rompia a junta da concha presa no chão).
+    // Válvula de alívio: junta sem velocidade de rotação = travada (comando
+    // parado no batente ou cilindro retido). O esforço vem do batente, não de um
+    // choque, e não deve virar dano. Era isso que rompia a concha presa no chão.
+    const boomSpeed = Math.abs(this.boom.angvel().x) + Math.abs(this.boom.angvel().z);
+    const armSpeed = Math.abs(this.arm.angvel().x) + Math.abs(this.arm.angvel().z);
+    const bucketSpeed = Math.abs(this.bucket.angvel().x) + Math.abs(this.bucket.angvel().z);
+    this.setRelief('boom', boomSpeed < 0.12);
+    this.setRelief('arm', armSpeed < 0.12);
+    this.setRelief('bucket', bucketSpeed < 0.12);
+
     if (this.bucketJoint.isValid()) {
-      this.bucketJoint.setMotorMaxForce(BUCKET_FORCE * power);
-      this.bucketJoint.configureMotorVelocity(controls.bucket * BUCKET_SPEED, 60000);
+      this.bucketJoint.setMotorMaxForce(BUCKET_FORCE * hydraulic);
+      // Sinal invertido de propósito: no eixo da concha, positivo "fecha" a
+      // boca girando os dentes para **cima/para dentro** (o gesto de encher), e
+      // negativo abre a boca para despejar. Sem a inversão o botão "fechar"
+      // girava os dentes para baixo, a concha empurrava a terra para fora e
+      // subia vazia.
+      if (bucketHeld) {
+        this.bucketJoint.setLimits(this.holdAngle.bucket - LOCK, this.holdAngle.bucket + LOCK);
+        this.bucketJoint.configureMotorVelocity(0, 60000);
+      } else {
+        this.bucketJoint.setLimits(-1.35, 1.0);
+        this.bucketJoint.configureMotorVelocity(-controls.bucket * BUCKET_SPEED * hydraulic, 60000);
+      }
+    }
+  }
+
+  /**
+   * Tração diferencial das esteiras.
+   *
+   * Cada esteira tem um ponto de contato no chão; ali é aplicada uma força na
+   * direção da **base** (nunca da torre) proporcional ao erro entre a
+   * velocidade pedida e a velocidade real do ponto. Efeitos:
+   * - frente/ré e curva saem naturalmente das duas forças;
+   * - com as duas esteiras em sentidos opostos a máquina gira no próprio eixo;
+   * - soltar o comando inverte o sinal do erro e o freio age (sem teleporte);
+   * - a força lateral resiste à deriva, então a máquina não escorrega de lado.
+   */
+  private driveTracks(controls: MachineControls, dt: number): void {
+    const base = this.base;
+    if (!base) return;
+    // Impulsos (força × dt), não forças: `resetForces` do Rapier zera só as
+    // forças e **não** o torque que `addForceAtPoint` também aplica, então o
+    // torque acumulava a cada passo e enterrava o chassi no chão (medido: 0,00 m
+    // de deslocamento com 40 kN de tração). Impulso vale para um passo só.
+    base.resetForces(false);
+    base.resetTorques(false);
+
+    const running = this.engine.running;
+    const power = running ? 0.4 + 0.6 * this.engine.pressure : 0;
+    const drive = clampUnit(controls.drive);
+    const steer = clampUnit(controls.steer);
+    // Esteira esquerda (-x) e direita (+x). Curva para a esquerda (steer > 0):
+    // a esteira direita anda mais para a frente que a esquerda.
+    this.trackTargetLeft = (drive - steer) * MAX_TRACK_SPEED * power;
+    this.trackTargetRight = (drive + steer) * MAX_TRACK_SPEED * power;
+
+    const t = base.translation();
+    const q = base.rotation();
+    this.driveQuat.set(q.x, q.y, q.z, q.w);
+    this.driveForward.set(0, 0, -1).applyQuaternion(this.driveQuat);
+    this.driveRight.set(1, 0, 0).applyQuaternion(this.driveQuat);
+    const lin = base.linvel();
+    const ang = base.angvel();
+    const com = base.worldCom();
+
+    for (let side = -1; side <= 1; side += 2) {
+      const target = side < 0 ? this.trackTargetLeft : this.trackTargetRight;
+      const contact = side < 0 ? this.trackContactLeft : this.trackContactRight;
+      contact.set(
+        t.x + this.driveRight.x * side * TRACK_GAUGE,
+        t.y - TRACK_CONTACT_DROP,
+        t.z + this.driveRight.z * side * TRACK_GAUGE,
+      );
+      // Velocidade do ponto de contato: v = v_cm + ω × r.
+      this.driveArm.set(contact.x - com.x, contact.y - com.y, contact.z - com.z);
+      const rx = this.driveArm.x;
+      const ry = this.driveArm.y;
+      const rz = this.driveArm.z;
+      const vx = lin.x + (ang.y * rz - ang.z * ry);
+      const vy = lin.y + (ang.z * rx - ang.x * rz);
+      const vz = lin.z + (ang.x * ry - ang.y * rx);
+
+      const vForward = vx * this.driveForward.x + vy * this.driveForward.y + vz * this.driveForward.z;
+      const braking = Math.abs(target) < 0.05;
+      const gain = braking ? TRACK_BRAKE_GAIN : TRACK_GAIN;
+      const maxForce = braking ? TRACK_BRAKE_FORCE : TRACK_FORCE * Math.max(power, 0.2);
+      const forwardForce = clampUnit(gain * (target - vForward) / maxForce) * maxForce;
+
+      const vLateral = vx * this.driveRight.x + vy * this.driveRight.y + vz * this.driveRight.z;
+      const lateralForce = Math.max(
+        -TRACK_LATERAL_FORCE,
+        Math.min(TRACK_LATERAL_FORCE, -TRACK_LATERAL_GAIN * vLateral),
+      );
+
+      this.driveForce.set(
+        this.driveForward.x * forwardForce + this.driveRight.x * lateralForce,
+        this.driveForward.y * forwardForce + this.driveRight.y * lateralForce,
+        this.driveForward.z * forwardForce + this.driveRight.z * lateralForce,
+      );
+      this.driveImpulse.copy(this.driveForce).multiplyScalar(dt);
+      base.applyImpulseAtPoint(this.driveImpulse, contact, true);
+    }
+
+    // Sem comando de curva, o giro residual é amortecido (senão a máquina roda
+    // um pouco a cada toque e nunca para de frente).
+    if (Math.abs(steer) < 0.06) {
+      base.applyTorqueImpulse({ x: 0, y: -TRACK_YAW_DAMPING * ang.y * dt, z: 0 }, true);
     }
   }
 
@@ -477,12 +708,22 @@ export class Excavator extends Machine {
     const [boomPiston, armPiston, bucketPiston] = this.pistons;
     if (!boomPiston) return;
 
+    // Junta rompida: o pistão correspondente some (não liga mais nada).
+    boomPiston.setTorn(this.isGroupBroken('boom'));
+    armPiston.setTorn(this.isGroupBroken('arm'));
+    bucketPiston.setTorn(this.isGroupBroken('bucket'));
+    if (boomPiston.torn || armPiston.torn || bucketPiston.torn) return;
+
     // Pistão da lança: da torre para a lança.
     boomPiston.update(this.upper, this.pa1.set(0, 0.15, -0.9), this.boom, this.pb1.set(0, -0.34, 0.95));
     // Pistão do braço: da lança para o braço.
     armPiston.update(this.boom, this.pa2.set(0, -0.3, -0.35), this.arm, this.pb2.set(0, -0.22, 0.35));
     // Pistão da caçamba: do braço para a caçamba.
     bucketPiston.update(this.arm, this.pa3.set(0, 0.2, -0.55), this.bucket, this.pb3.set(0, 0.35, 0.35));
+  }
+
+  private isGroupBroken(group: string): boolean {
+    return this.links.some((link) => link.breakGroup === group && link.broken);
   }
 
   protected cabinBody(): RigidBody {
@@ -519,6 +760,15 @@ export class Excavator extends Machine {
     return this.arm.translation().z;
   }
 
+  /** Ângulo relativo (rad) entre dois corpos em torno do eixo x do dobradiço. */
+  private relativeAngle(parent: { rotation(): { x: number; y: number; z: number; w: number } }, child: { rotation(): { x: number; y: number; z: number; w: number } }): number {
+    const qp = parent.rotation();
+    const qc = child.rotation();
+    const inv = new THREE.Quaternion(-qp.x, -qp.y, -qp.z, qp.w);
+    const rel = new THREE.Quaternion(qc.x, qc.y, qc.z, qc.w).premultiply(inv);
+    return 2 * Math.atan2(rel.x, rel.w);
+  }
+
   bucketAngle(): number {
     const qa = this.arm.rotation();
     const qk = this.bucket.rotation();
@@ -529,6 +779,35 @@ export class Excavator extends Machine {
 
   get armBody(): RigidBody {
     return this.arm;
+  }
+
+  get boomBody(): RigidBody {
+    return this.boom;
+  }
+
+  /** Velocidades pedidas às esteiras (m/s) — diagnóstico dos testes. */
+  get trackCommand(): { left: number; right: number } {
+    return { left: this.trackTargetLeft, right: this.trackTargetRight };
+  }
+
+  /** Pontos de contato das esteiras no último passo (mundo). */
+  trackContacts(): THREE.Vector3[] {
+    return [this.trackContactLeft.clone(), this.trackContactRight.clone()];
+  }
+
+  /** Comprimento cru e desenhado de cada pistão (m) — detecta haste esticada. */
+  pistonLengths(): Array<{ raw: number; drawn: number; torn: boolean }> {
+    return this.pistons.map((piston) => ({ raw: piston.rawLength, drawn: piston.drawLength, torn: piston.torn }));
+  }
+
+  /** Pontos da borda de corte (dentes) no mundo — usado no teste de escavação. */
+  edgePoints(): THREE.Vector3[] {
+    const tool = this.toolList[0];
+    if (!tool) return [];
+    const t = this.bucket.translation();
+    const r = this.bucket.rotation();
+    const quat = new THREE.Quaternion(r.x, r.y, r.z, r.w);
+    return tool.edge.map((point) => point.clone().applyQuaternion(quat).add(new THREE.Vector3(t.x, t.y, t.z)));
   }
 
   get bucketBody(): RigidBody {
@@ -542,4 +821,8 @@ export class Excavator extends Machine {
     if (this.brokenCount > 0 || !this.operating) return NO_DIG_TOOLS;
     return this.toolList;
   }
+}
+
+function clampUnit(value: number): number {
+  return value < -1 ? -1 : value > 1 ? 1 : value;
 }

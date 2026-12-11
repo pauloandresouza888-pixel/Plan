@@ -32,6 +32,7 @@ export class Hud {
   private readonly hint: HTMLDivElement;
   private readonly titleButton: HTMLButtonElement;
   private readonly machineButtons = new Map<MachineId, HTMLButtonElement>();
+  private readonly machineSelector: HTMLDivElement;
   private alertTimer = 0;
   private tapCount = 0;
   private lastTap = 0;
@@ -107,6 +108,7 @@ export class Hud {
       this.machineButtons.set(id, button);
     }
     topRight.appendChild(machineSwitch);
+    this.machineSelector = topRight;
     this.root.appendChild(topRight);
 
     // ---------- ajuda de comandos ----------
@@ -183,6 +185,14 @@ export class Hud {
       this.alertTimer -= 1 / 60;
       if (this.alertTimer <= 0) this.alert.classList.remove('is-visible');
     }
+  }
+
+  /**
+   * No celular o seletor de máquina fica no painel de toque (uma coluna só, sem
+   * sobreposição); o do HUD, que é clicável no computador, sai de cena.
+   */
+  setMachineSelectorVisible(visible: boolean): void {
+    this.machineSelector.style.display = visible ? '' : 'none';
   }
 
   /** Mensagem neutra (reboque, reset, dicas). */

@@ -9,6 +9,7 @@
  *
  * Roda com: npm run check:ui
  */
+import { readFileSync } from 'node:fs';
 import { domWin } from './dom-env';
 import { Hud } from '../src/ui/hud';
 import { MenuOverlay } from '../src/ui/menu';
@@ -113,6 +114,50 @@ debug.update({
 });
 const debugText = debug.root.textContent ?? '';
 check('Debug mostra FPS, corpos e juntas', debugText.includes('60') && debugText.includes('19') && debugText.includes('16'), debugText.replace(/\s+/g, ' ').slice(0, 80));
+
+console.log('\n=== LAYOUT MOBILE (AUDITORIA DO CSS) ===');
+{
+  // Sem navegador no ambiente, o que dá para provar aqui é a *construção* do
+  // layout: uma coluna flex (impossível dois controles ocuparem o mesmo lugar),
+  // alvos de 44 px, safe-area e consulta por contêiner (não por tela).
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+  const block = (selector: string): string => {
+    const start = css.indexOf(`${selector} {`);
+    if (start < 0) return '';
+    return css.slice(start, css.indexOf('}', start));
+  };
+  const dock = block('.dock');
+  const pad = block('.action-pad');
+  const button = block('.pad-button');
+  const touchUi = block('.touch-ui');
+
+  check(
+    'Painel de toque é uma coluna flex (sem blocos absolutos sobrepostos)',
+    /display:\s*flex/.test(dock) && !/position:\s*absolute/.test(dock) && /flex-direction:\s*column/.test(dock),
+    `regras do .dock: ${dock.replace(/\s+/g, ' ').trim().slice(0, 80)}…`,
+  );
+  check(
+    'Articulações em grade, com rótulo em cada botão',
+    /display:\s*grid/.test(pad) && /min-height|height:/.test(button),
+    `grade ${/grid-template-columns:[^;]+/.exec(pad)?.[0]?.trim() ?? 'ausente'}`,
+  );
+  const minSize = /min-width:\s*44px/.test(button) || /min-height:\s*44px/.test(button) || /height:\s*(5[0-9]|[4-9][0-9])px/.test(button);
+  check(
+    'Alvos de toque com pelo menos 44 px',
+    minSize && /width:\s*(5[0-9]|[4-9][0-9])px/.test(button),
+    `${/width:[^;]+/.exec(button)?.[0]?.trim()} · ${/height:[^;]+/.exec(button)?.[0]?.trim()}`,
+  );
+  check(
+    'Respeita safe-area e a altura do contêiner',
+    /env\(safe-area-inset-top\)/.test(touchUi) && /@container game \(max-height/.test(css),
+    `safe-area ${/env\(safe-area-inset-[a-z]+\)/.test(touchUi) ? 'ok' : 'ausente'}; consultas por contêiner: ${(css.match(/@container game \(max-height/g) ?? []).length}`,
+  );
+  check(
+    'HUD compacto em contêiner baixo',
+    /@media \(max-height: 460px\)/.test(css) && /\.hud-top-left/.test(css),
+    `bloco @media (max-height: 460px) ${/@media \(max-height: 460px\)/.test(css) ? 'presente' : 'ausente'}`,
+  );
+}
 
 console.log('\n=== PAISAGEM (CELULAR) ===');
 const portrait = new PortraitGuard(app, true);

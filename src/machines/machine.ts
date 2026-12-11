@@ -48,11 +48,20 @@ export interface Part {
 }
 
 /**
- * Ferramenta de escavação: a caixa interna da concha.
+ * Ferramenta de escavação: a concha.
  *
- * A terra só é removida quando o **centro da célula** cai dentro desta caixa,
- * medida no espaço local do corpo. Ou seja: o que está fora da concha nunca
- * desaparece.
+ * O corte tem duas fontes, e só elas removem terra:
+ *
+ * 1. **volume interno** — o centro da célula dentro da caixa interna da concha;
+ * 2. **trajetória dos dentes** — a borda de corte (`edge`) varre de um passo
+ *    para o outro, transformada pela pose real do corpo; as células a menos de
+ *    `cutRadius` do segmento percorrido são cortadas.
+ *
+ * A segunda fonte é o que substitui a antiga "mordida" fixa para baixo no eixo
+ * do mundo: ela usa a trajetória real dos dentes, então funciona com a concha em
+ * qualquer inclinação e com qualquer velocidade do braço. A casca continua com
+ * colisor no chão escavável: a concha **não atravessa** terra intacta, ela
+ * remove o que a borda de corte quebrou.
  */
 export interface DigTool {
   body: RigidBody;
@@ -60,16 +69,22 @@ export interface DigTool {
   center: THREE.Vector3;
   /** Meia-extensão da caixa interna (m). */
   half: THREE.Vector3;
+  /** Pontos da borda de corte (dentes) no espaço local do corpo (m). */
+  edge: THREE.Vector3[];
+  /** Raio da faixa de corte em volta da trajetória dos dentes (m). */
+  cutRadius: number;
   /**
-   * "Mordida" dos dentes. `y` = metros que o volume de escavação avança para
-   * **baixo no mundo** (a gravidade, não o eixo da concha: com a concha
-   * inclinada, uma extensão no eixo local quase não desce); `z` = metros que
-   * avança na direção da boca (eixo local −z, onde ficam os dentes).
-   *
-   * Sem isso a concha não escava nada: o colisor da casca para na terra antes de
-   * o volume chegar numa célula, e as células ficam sempre acima do chão.
+   * Folga extra de desprendimento (m), ligada quando o operador manda levantar.
+   * Sem ela a concha cheia, dentro da vala, empurra o teto de terra e não sai:
+   * é a assistência de "breakout" de uma escavadeira, documentada na SPEC.
    */
-  bite?: THREE.Vector3;
+  breakout?: number;
+  /**
+   * Comando de despejar ativo. A terra dentro da concha recebe um empurrão na
+   * direção da boca: granulados reais escorrem ao abrir, um monte de esferas
+   * rígidas fica preso por atrito (aproximação documentada).
+   */
+  dump?: boolean;
 }
 
 export const NO_DIG_TOOLS: readonly DigTool[] = [];
@@ -94,6 +109,11 @@ export abstract class Machine {
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly extraBodies: RigidBody[] = [];
+  /**
+   * Sistema de dano. Desligado, nenhuma junta rompe: é o modo de diagnóstico
+   * usado na bancada para estabilizar a hidráulica antes de religar o dano.
+   */
+  private damageEnabled = true;
 
   constructor(
     id: MachineId,
@@ -202,11 +222,24 @@ export abstract class Machine {
           partLabel: ptBR.parts[link.labelKey as keyof typeof ptBR.parts] ?? link.partId,
         });
       }
-      if (link.exceeded) {
+      if (this.damageEnabled && link.shouldBreak(dt)) {
         this.breakUnit(link.breakGroup, link);
         break; // um estrago por passo basta
       }
     }
+  }
+
+  /**
+   * Rompe um vínculo à força pelo id da peça (`boom`, `arm`, `bucket`…).
+   * Existe para o painel de debug e para os testes conferirem o estado de dano
+   * (junta solta + pistão recolhido) sem depender do acaso de um impacto.
+   * O critério normal de ruptura é o do `jointMonitor.ts`.
+   */
+  forceBreak(partId: string): boolean {
+    const link = this.links.find((l) => l.partId === partId && !l.broken);
+    if (!link) return false;
+    this.breakUnit(link.breakGroup, link);
+    return true;
   }
 
   private breakUnit(groupId: string, culprit: JointLink): void {
@@ -332,6 +365,41 @@ export abstract class Machine {
     this.engine.refuel();
     this.engine.stop();
     this.build();
+  }
+
+  /** Liga/desliga o dano (diagnóstico). Ligado por padrão. */
+  setDamageEnabled(enabled: boolean): void {
+    this.damageEnabled = enabled;
+  }
+
+  get damageOn(): boolean {
+    return this.damageEnabled;
+  }
+
+  /** Liga a válvula de alívio de um vínculo (comando hidráulico sem movimento). */
+  protected setRelief(partId: string, on: boolean): void {
+    for (const link of this.links) if (link.partId === partId) link.setRelief(on);
+  }
+
+  /** Ids das juntas rompidas (testes e painel de debug). */
+  brokenGroups(): string[] {
+    return this.links.filter((l) => l.broken).map((l) => l.breakGroup);
+  }
+
+  /** Corpo de uma peça pelo id (testes e diagnóstico). */
+  bodyOf(partId: string): RigidBody | undefined {
+    return this.parts.find((p) => p.id === partId)?.body;
+  }
+
+  /** Esforço/fração de carga por junta, para testes de dano. */
+  linkSnapshots(): Array<{ partId: string; effort: number; limit: number; overload: number; broken: boolean }> {
+    return this.links.map((l) => ({
+      partId: l.partId,
+      effort: l.instantEffort,
+      limit: l.forceLimit,
+      overload: l.overloadRatio,
+      broken: l.broken,
+    }));
   }
 
   get brokenCount(): number {

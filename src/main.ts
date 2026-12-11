@@ -152,8 +152,11 @@ async function bootstrap(): Promise<void> {
   const touch = new TouchControls(APP, canvas, input, {
     orbit: (dx, dy) => cameraRig.orbit(dx, dy),
     zoom: (delta) => cameraRig.zoom(delta),
+    onSelectMachine: (id) => selectMachine(id),
   });
   if (mobile) touch.show();
+  // No celular quem escolhe a máquina é o painel de toque (um painel só).
+  hud.setMachineSelectorVisible(!mobile);
 
   canvas.addEventListener(
     'wheel',
@@ -173,6 +176,10 @@ async function bootstrap(): Promise<void> {
   // ---------- ações ----------
   function selectMachine(id: MachineId): void {
     state.activeMachine = id;
+    // Trocar de máquina limpa os comandos: sem isso o joystick/um botão que
+    // ficou pressionado continuava acelerando a máquina nova.
+    input.releaseAll();
+    touch.releaseAll();
     touch.setMachine(id);
     events.emit('machineSwitched', { machineId: id });
   }
@@ -210,6 +217,7 @@ async function bootstrap(): Promise<void> {
     if (visible) {
       menu.show();
       input.releaseAll();
+      touch.releaseAll();
     } else {
       menu.hide();
     }
@@ -228,6 +236,7 @@ async function bootstrap(): Promise<void> {
   function handleActions(): void {
     if (portrait.blocking) {
       input.releaseAll();
+      touch.releaseAll();
       return;
     }
     if (input.consume('menu')) setMenuVisible(!menu.visible);

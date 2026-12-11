@@ -46,13 +46,16 @@ export const VOXEL_GROUPS = interactionGroups(GROUP_VOXEL, ALL_GROUPS);
 
 /**
  * Concha: pertence à máquina (não colide com as próprias peças), colide com o
- * mundo, a terra solta, as rochas e a outra máquina — e **não** colide com os
- * chunks de terra, que ela escava. Se a junta da concha romper, a máquina volta
- * esta máscara ao normal (senão a concha cairia atravessando o chão).
+ * mundo, a terra solta, as rochas, a outra máquina **e com o chão escavável**.
+ * A colisão com o chão é intencional: a concha apoia no terreno e só avança
+ * onde a borda de corte já removeu material.
  */
 export const BUCKET_GROUPS = interactionGroups(
   GROUP_MACHINE_B | GROUP_BUCKET,
-  ALL_GROUPS & ~(GROUP_MACHINE_B | GROUP_BUCKET | GROUP_VOXEL),
+  // A concha **colide** com o chão escavável: é o que dá resistência ao corte e
+  // impede a casca de atravessar solo intacto. Quem abre caminho é o corte da
+  // borda de dentes (ver world/soil.ts), não a ausência de colisão.
+  ALL_GROUPS & ~(GROUP_MACHINE_B | GROUP_BUCKET),
 );
 
 /** Grupo de uma máquina: colide com o mundo e com as outras máquinas, nunca consigo mesma. */

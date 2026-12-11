@@ -218,11 +218,27 @@ async function main(): Promise<void> {
   const staticMax = truck.maxEffortRatio;
   check('Esforço em uso normal fica abaixo do limite', staticMax < 0.8, `maior razão esforço/limite=${(staticMax * 100).toFixed(0)}%`);
 
-  // Impacto: joga o caminhão de 8 m de altura e mede a ruptura.
+  // Queda de 8 m: um pico de UM passo não rompe mais nada (modelo por tempo,
+  // ver jointMonitor.ts). É o comportamento pretendido: antes, qualquer pico
+  // numérico derrubava peça.
   dropFrom(truck, 8);
-  step(90);
-  check('Impacto forte rompe alguma junta', truck.brokenCount > 0, `${truck.brokenCount} vínculos rompidos`);
-  console.log(`  esforços após impacto: ${truck.jointEfforts()}`);
+  step(120);
+  check(
+    'Queda forte de 8 m não rompe por pico isolado',
+    truck.brokenCount === 0,
+    `${truck.brokenCount} vínculos rompidos depois da queda`,
+  );
+  console.log(`  esforços após a queda: ${truck.jointEfforts()}`);
+
+  // Dano severo CONTROLADO: variação de velocidade de 200 m/s por passo,
+  // repetida por 0,15 s (9 passos). Passa de 2,4× o limite de impacto e sustenta
+  // o esforço além de 0,1 s, então rompe — mas só porque é sustentado.
+  for (let i = 0; i < 9; i++) {
+    truck.chassisBody.setLinvel({ x: 0, y: -200, z: 0 }, true);
+    step(1);
+  }
+  check('Dano severo controlado rompe junta', truck.brokenCount > 0, `${truck.brokenCount} vínculos rompidos`);
+  console.log(`  esforços após dano severo: ${truck.jointEfforts()}`);
 
   console.log('\n=== ESTABILIDADE NUMÉRICA ===');
   step(120);

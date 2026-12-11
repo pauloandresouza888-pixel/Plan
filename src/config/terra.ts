@@ -45,13 +45,24 @@ export interface SoilConfig {
   /** Recuo das paredes da concha na hora de escavar (m). */
   readonly bucketMargin: number;
   /**
-   * Mordida dos dentes (m): avanço do volume de escavação para baixo e para a
-   * boca da concha. 0,30 m para baixo cobre a célula logo abaixo da borda de
-   * corte; 0,15 m na boca acompanha os dentes. A casca continua com colisor, e
-   * só o que está dentro do volume (interior + mordida) é removido.
+   * Raio da faixa de corte em volta da **trajetória dos dentes** (m). O corte
+   * segue os pontos da borda de corte transformados pela pose real da concha,
+   * de um passo para o outro; esta faixa é a espessura de material que a borda
+   * quebra ao se deslocar. 0,20 m cobre uma célula (0,25 m) com a folga
+   * necessária para a casca não encostar em terra intacta.
    */
-  readonly bucketBiteDown: number;
-  readonly bucketBiteForward: number;
+  readonly cutRadius: number;
+  /**
+   * Máximo de células removidas por passo. O corte é servido em pequenas
+   * porções para o colisor local ser reconstruído entre elas; sem esse teto o
+   * terreno já removido continuaria bloqueando a concha até a reconstrução.
+   */
+  readonly maxCutCellsPerStep: number;
+  /**
+   * Se a fila de chunks sujos passar disto, o corte **para** (a concha espera o
+   * colisor ser reconstruído) em vez de deixar colisão e visual divergirem.
+   */
+  readonly maxDirtyChunks: number;
   /** Raio mínimo/máximo dos grãos (m) — é o raio *representado* (volume). */
   readonly grainRadiusMin: number;
   readonly grainRadiusMax: number;
@@ -66,6 +77,13 @@ export interface SoilConfig {
    */
   readonly grainColliderScale: number;
   readonly clodColliderScale: number;
+  /**
+   * Fração do raio **físico** usada no desenho do grão/torrão. O corpo continua
+   * representando o mesmo volume (massa e conservação intactas); só a bola
+   * desenhada é menor, para a terra parecer terra e não um saco de bolas.
+   */
+  readonly grainVisualScale: number;
+  readonly clodVisualScale: number;
   /**
    * Trava a rotação dos grãos. Uma esfera não tem orientação visível: girar é
    * trabalho puro para o solver. Travar três graus de liberdade por grão é o
@@ -128,29 +146,45 @@ export const SOIL_CONFIG: SoilConfig = {
   autoTuneFps: 30,
   maxStepMs: 8,
 
-  digRate: 0.5,
+  digRate: 0.8,
   bucketMargin: 0.05,
-  bucketBiteDown: 0.38,
-  bucketBiteForward: 0.15,
+  cutRadius: 0.24,
+  maxCutCellsPerStep: 10,
+  maxDirtyChunks: 10,
 
-  // Grãos no topo da faixa permitida: menos corpos para o mesmo volume e menos
-  // contatos por metro cúbico (o custo do solver é o gargalo no celular).
-  grainRadiusMin: 0.1,
-  grainRadiusMax: 0.12,
+  // Volume representado por grão continua no topo da faixa (menos corpos para o
+  // mesmo volume). O que muda é a **aparência**: o grão físico é desenhado
+  // menor que o volume que carrega (`grainVisualScale`), senão a terra parece
+  // um saco de bolas de tênis. É aproximação granular documentada, não fluido.
+  grainRadiusMin: 0.15,
+  grainRadiusMax: 0.19,
   grainColliderScale: 0.72,
   clodColliderScale: 0.8,
+  /**
+   * Fração do raio físico usada no desenho do grão. 0,55 deixa a terra fina
+   * dominante (grão desenhado de ~4 cm de raio) sem mudar massa, volume nem
+   * número de corpos.
+   */
+  grainVisualScale: 0.38,
+  /** Fração do raio usada no desenho das esferas do torrão. */
+  clodVisualScale: 0.9,
   lockGrainRotation: true,
   solverIterations: 3,
   grainDensity: 1500,
-  friction: 0.95,
+  /**
+   * Atrito da terra solta. Era 0,95: alto o bastante para a pilha ficar em
+   * blocos e não escorrer da concha. 0,55 acomoda e despeja como areia grossa.
+   */
+  friction: 0.45,
   restitution: 0.02,
-  linearDamping: 0.35,
-  angularDamping: 0.6,
+  linearDamping: 0.22,
+  angularDamping: 0.5,
 
-  clodFraction: 0.3,
+  /** Fração de torrões no material escavado (o resto é terra fina). */
+  clodFraction: 0.18,
   clodSpheresMin: 3,
-  clodSpheresMax: 7,
-  clodMinVolume: 0.008,
+  clodSpheresMax: 5,
+  clodMinVolume: 0.006,
   clodBreakSpeed: 3,
   settleTime: 1.5,
   settleSpeed: 0.12,

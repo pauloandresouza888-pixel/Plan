@@ -259,9 +259,26 @@ e o ganho de estabilidade é grande.
 | Junta | Curso | Força máx. | Velocidade | Limite de ruptura |
 | --- | --- | --- | --- | --- |
 | Giro da torre (Y) | livre | 60 000 N·m | 1,25 rad/s | 220 kN |
-| Lança (X) | −0,02 a 1,25 rad | 30 000 N·m | 0,85 rad/s | 160 kN |
-| Braço (X) | −1,55 a 0,60 rad | 22 000 N·m | 1,05 rad/s | 120 kN |
-| Caçamba (X) | −1,80 a 0,50 rad | 15 000 N·m | 1,25 rad/s | 110 kN |
+| Lança (X) | −0,95 a 1,35 rad | 90 000 N·m | 0,85 rad/s | 380 kN |
+| Braço (X) | −1,9 a 0,9 rad | 80 000 N·m | 1,05 rad/s | 320 kN |
+| Caçamba (X) | −1,35 a 1,0 rad | 45 000 N·m | 1,25 rad/s | 550 kN |
+
+Os cursos atuais vieram de medição (ver `docs/TESTES.md`, seção da correção da
+Etapa 2): com os limites antigos a lança não descia o suficiente para apoiar a
+concha (0,03 m em 2 s) e o braço não recolhia.
+
+**Válvula de retenção (medida).** Soltar a alavanca com a lança levantada
+derrubava a concha de 4,44 m para 3,05 m em 1 s: o motor de velocidade zero não
+segurava o peso. Agora, alavanca no centro, a junta passa a ter um curso
+bloqueado em torno do ângulo em que foi solta (`±0,06 rad`) — é a válvula de
+retenção do cilindro. Com ela, a concha assenta menos de 0,35 m e para.
+
+**Válvula de alívio (dano).** Junta sem velocidade de rotação e sem choque
+(variação de velocidade < 2 m/s no passo) é considerada travada no batente: o
+esforço é aliviado e **não acumula dano**. Foi o que impedia a concha de quebrar
+presa no chão. O critério de ruptura continua sendo por tempo, nunca por pico de
+um passo: impacto ≥ 2,4× o limite por 0,1 s, ou sobrecarga ≥ 1,15× por 1,5 s
+(`src/physics/jointMonitor.ts`).
 
 Duas decisões que vieram de teste:
 
@@ -458,12 +475,21 @@ teclas faltantes para um save antigo nunca quebrar o jogo.
 ### Toque
 
 - joystick virtual à esquerda (acelerar/ré + esterço), com zona morta;
-- painel à direita com botões de 44 px+ para lança, braço, caçamba, giro (e
-  basculante no caminhão);
-- botões de sistema: ignição, rebocar, menu;
-- **Trocar** (sempre visível, 44 px+): alterna caminhão ↔ escavadeira; a máquina
-  que sai fica estacionada onde estava (não desaparece) e a câmera passa para a
-  nova;
+- à direita, **uma coluna flex** (nunca blocos absolutos soltos): seletor de
+  máquina → ações secundárias recolhíveis → painel de articulações. Assim dois
+  controles não podem ocupar o mesmo lugar — era o defeito do “Trocar” cobrindo
+  o seletor e da câmera cobrindo a caçamba;
+- seletor de máquina com dois botões (Caminhão / Escavadeira), 44 px+, sem botão
+  “Trocar” por cima;
+- ações secundárias (ignição, rebocar, seguir, cabine, menu) no painel “Mais”,
+  recolhido por padrão;
+- painel de articulações em grade 4×2 com **texto em cada botão**: Lança ▲/▼,
+  Braço ▲/▼, Caçamba **Fechar** (⟲) / **Abrir** (⟳), Giro ◀/▶; no caminhão,
+  basculante Subir/Baixar;
+- tamanho pelo **contêiner** do jogo (`@container game`), não pela tela do
+  aparelho, com piso de 44 px; `env(safe-area-inset-*)` respeitado;
+- HUD compacto em contêiner baixo (título sem subtítulo, barras menores) e o
+  seletor de máquina do HUD some no celular (o painel de toque já o tem);
 - **toque triplo no título** abre/fecha o painel de debug (no desktop, `F3` ou
   `` ` ``);
 - arrastar o fundo gira a câmera; pinça de dois dedos dá zoom;

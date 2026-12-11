@@ -1,9 +1,15 @@
 /**
- * Controles de toque (celular): joystick virtual, painel de atuadores, botões de
- * sistema, botões de câmera e gestos na cena (arrastar = orbitar, pinça = zoom).
+ * Controles de toque (celular): joystick virtual e painéis.
  *
- * Alvos de toque têm no mínimo 44 px (a maioria tem 52–64 px) e todos os botões
- * usam `touch-action: none` para não brigar com o scroll da página.
+ * Layout à prova de sobreposição: à esquerda, só o joystick; à direita, **uma
+ * coluna flex** (seletor de máquina → ações secundárias recolhíveis → painel de
+ * articulações). Nada é posicionado em blocos absolutos independentes, então um
+ * botão não pode cobrir o outro — era exatamente o defeito relatado no celular
+ * (o "Trocar" cobria o seletor de máquina e a câmera cobria a caçamba).
+ *
+ * Alvos: mínimo de 44 × 44 CSS px em todos os botões (a maioria tem 52).
+ * O tamanho acompanha o **contêiner** do jogo, não a tela do aparelho: as
+ * regras de `@container` em styles.css usam a altura disponível.
  */
 import { ptBR } from '../i18n/pt-BR';
 import type { InputState } from './inputState';
@@ -28,9 +34,10 @@ interface PadButton {
   action: ActionId;
 }
 
-export interface TouchCameraHandlers {
+export interface TouchHandlers {
   orbit: (dx: number, dy: number) => void;
   zoom: (delta: number) => void;
+  onSelectMachine: (machine: MachineId) => void;
 }
 
 export class TouchControls {
@@ -39,68 +46,75 @@ export class TouchControls {
   private readonly knob: HTMLDivElement;
   private readonly padButtons: PadButton[] = [];
   private readonly sysButtons: HTMLButtonElement[] = [];
+  private readonly machineButtons = new Map<MachineId, HTMLButtonElement>();
+  private readonly drawer: HTMLDivElement;
+  private readonly drawerToggle: HTMLButtonElement;
   private joystickPointer: number | null = null;
   private readonly cameraPointers = new Map<number, { x: number; y: number }>();
   private pinchDistance = 0;
-  private readonly cameraHandlers: TouchCameraHandlers;
+  private readonly cameraHandlers: TouchHandlers;
 
   constructor(
     parent: HTMLElement,
     canvas: HTMLCanvasElement,
     private readonly input: InputState,
-    cameraHandlers: TouchCameraHandlers,
+    cameraHandlers: TouchHandlers,
   ) {
     this.cameraHandlers = cameraHandlers;
     this.root = el('div', 'touch-ui');
     this.root.setAttribute('aria-hidden', 'false');
 
-    // ---------- joystick ----------
+    // ---------- joystick (esquerda) ----------
+    const stickZone = el('div', 'stick-zone');
     this.joystick = el('div', 'joystick');
     this.joystick.setAttribute('role', 'application');
     this.joystick.setAttribute('aria-label', ptBR.aria.joystick);
     this.knob = el('div', 'joystick-knob');
     this.joystick.appendChild(this.knob);
-    this.root.appendChild(this.joystick);
+    const stickLabel = el('div', 'stick-label', ptBR.controls.drive);
+    stickZone.append(this.joystick, stickLabel);
+    this.root.appendChild(stickZone);
 
-    // ---------- painel de atuadores ----------
-    const pad = el('div', 'action-pad');
-    const padDefs: Array<{ action: ActionId; icon: string; label: string; group: 'excavator' | 'truck' }> = [
-      { action: 'boomUp', icon: '▲', label: ptBR.hud.boom, group: 'excavator' },
-      { action: 'armUp', icon: '▲', label: ptBR.hud.arm, group: 'excavator' },
-      { action: 'bucketCurl', icon: '⟲', label: ptBR.hud.bucket, group: 'excavator' },
-      { action: 'slewLeft', icon: '◀', label: ptBR.hud.slew, group: 'excavator' },
-      { action: 'boomDown', icon: '▼', label: ptBR.hud.boom, group: 'excavator' },
-      { action: 'armDown', icon: '▼', label: ptBR.hud.arm, group: 'excavator' },
-      { action: 'bucketDump', icon: '⟳', label: ptBR.hud.bucket, group: 'excavator' },
-      { action: 'slewRight', icon: '▶', label: ptBR.hud.slew, group: 'excavator' },
-      { action: 'bedUp', icon: '▲', label: ptBR.hud.bedUp, group: 'truck' },
-      { action: 'bedDown', icon: '▼', label: ptBR.hud.bedDown, group: 'truck' },
-    ];
-    for (const def of padDefs) {
-      const button = el('button', 'pad-button', def.icon);
+    // ---------- coluna direita ----------
+    const dock = el('div', 'dock');
+
+    // Seletor de máquina: os dois botões ocupam uma faixa própria no topo.
+    const machineRow = el('div', 'dock-machines');
+    for (const id of ['truck', 'excavator'] as MachineId[]) {
+      const button = el('button', 'dock-machine', id === 'truck' ? ptBR.machines.truckShort : ptBR.machines.excavatorShort);
       button.type = 'button';
-      button.dataset.action = def.action;
-      button.dataset.group = def.group;
-      button.title = def.label;
-      button.setAttribute('aria-label', def.label);
-      this.bindHold(button, def.action);
-      pad.appendChild(button);
-      this.padButtons.push({ node: button, action: def.action });
+      button.dataset.machine = id;
+      button.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.cameraHandlers.onSelectMachine(id);
+      });
+      machineRow.appendChild(button);
+      this.machineButtons.set(id, button);
     }
-    this.root.appendChild(pad);
+    dock.appendChild(machineRow);
 
-    // ---------- botões de sistema ----------
-    const sys = el('div', 'sys-buttons');
-    // "Trocar" fica sempre visível, em qualquer máquina: é o único jeito de
-    // alternar entre caminhão e escavadeira no celular.
-    const sysDefs: Array<{ action: ActionId; label: string; className?: string }> = [
-      { action: 'switchMachine', label: ptBR.hud.switchMachine, className: 'sys-switch' },
-      { action: 'ignition', label: ptBR.hud.ignition, className: 'sys-ignition' },
+    // Ações secundárias: painel recolhível (ignição, rebocar, câmera, menu).
+    const drawerWrap = el('div', 'dock-drawer-wrap');
+    this.drawerToggle = el('button', 'drawer-toggle', ptBR.controls.more);
+    this.drawerToggle.type = 'button';
+    this.drawerToggle.setAttribute('aria-expanded', 'false');
+    this.drawerToggle.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.toggleDrawer(!this.drawerOpen);
+    });
+    this.drawer = el('div', 'dock-drawer');
+    this.drawer.hidden = true;
+    const secondary: Array<{ action: ActionId; label: string }> = [
+      { action: 'ignition', label: ptBR.hud.ignition },
       { action: 'tow', label: ptBR.hud.tow },
+      { action: 'follow', label: ptBR.hud.follow },
+      { action: 'cabin', label: ptBR.hud.cabin },
       { action: 'menu', label: ptBR.hud.menu },
     ];
-    for (const def of sysDefs) {
-      const button = el('button', `sys-button ${def.className ?? ''}`.trim(), def.label);
+    for (const def of secondary) {
+      const button = el('button', 'drawer-button', def.label);
       button.type = 'button';
       button.dataset.action = def.action;
       button.addEventListener('pointerdown', (event) => {
@@ -108,29 +122,46 @@ export class TouchControls {
         event.stopPropagation();
         this.input.queueAction(def.action);
       });
-      sys.appendChild(button);
+      this.drawer.appendChild(button);
       this.sysButtons.push(button);
     }
-    this.root.appendChild(sys);
+    drawerWrap.append(this.drawerToggle, this.drawer);
+    dock.appendChild(drawerWrap);
 
-    // ---------- câmera ----------
-    const cam = el('div', 'cam-buttons');
-    const followButton = el('button', 'cam-button', ptBR.hud.follow);
-    followButton.type = 'button';
-    followButton.addEventListener('pointerdown', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.input.queueAction('follow');
-    });
-    const cabinButton = el('button', 'cam-button', ptBR.hud.cabin);
-    cabinButton.type = 'button';
-    cabinButton.addEventListener('pointerdown', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.input.queueAction('cabin');
-    });
-    cam.append(followButton, cabinButton);
-    this.root.appendChild(cam);
+    // Painel de articulações, com texto em cada botão.
+    const pad = el('div', 'action-pad');
+    const padDefs: Array<{
+      action: ActionId;
+      icon: string;
+      label: string;
+      group: 'excavator' | 'truck';
+    }> = [
+      { action: 'boomUp', icon: '▲', label: ptBR.controls.boom, group: 'excavator' },
+      { action: 'armUp', icon: '▲', label: ptBR.controls.arm, group: 'excavator' },
+      { action: 'bucketCurl', icon: '⟲', label: ptBR.controls.bucketClose, group: 'excavator' },
+      { action: 'slewLeft', icon: '◀', label: ptBR.controls.slew, group: 'excavator' },
+      { action: 'boomDown', icon: '▼', label: ptBR.controls.boom, group: 'excavator' },
+      { action: 'armDown', icon: '▼', label: ptBR.controls.arm, group: 'excavator' },
+      { action: 'bucketDump', icon: '⟳', label: ptBR.controls.bucketOpen, group: 'excavator' },
+      { action: 'slewRight', icon: '▶', label: ptBR.controls.slew, group: 'excavator' },
+      { action: 'bedUp', icon: '▲', label: ptBR.controls.bedUp, group: 'truck' },
+      { action: 'bedDown', icon: '▼', label: ptBR.controls.bedDown, group: 'truck' },
+    ];
+    for (const def of padDefs) {
+      const button = el('button', 'pad-button');
+      button.type = 'button';
+      button.dataset.action = def.action;
+      button.dataset.group = def.group;
+      button.setAttribute('aria-label', def.label);
+      const icon = el('span', 'pad-icon', def.icon);
+      const label = el('span', 'pad-label', def.label);
+      button.append(icon, label);
+      this.bindHold(button, def.action);
+      pad.appendChild(button);
+      this.padButtons.push({ node: button, action: def.action });
+    }
+    dock.appendChild(pad);
+    this.root.appendChild(dock);
 
     parent.appendChild(this.root);
 
@@ -143,7 +174,12 @@ export class TouchControls {
     const down = (event: PointerEvent): void => {
       event.preventDefault();
       event.stopPropagation();
-      button.setPointerCapture?.(event.pointerId);
+      // jsdom (testes) não tem ponteiro ativo: capturar é opcional.
+      try {
+        button.setPointerCapture?.(event.pointerId);
+      } catch {
+        /* sem captura, os eventos seguem no próprio botão */
+      }
       button.classList.add('is-down');
       this.input.setTouchAction(action, true);
     };
@@ -156,6 +192,8 @@ export class TouchControls {
     button.addEventListener('pointerup', up);
     button.addEventListener('pointercancel', up);
     button.addEventListener('pointerleave', up);
+    // Perder a captura (troca de app, ligação) também solta o comando.
+    button.addEventListener('lostpointercapture', up);
   }
 
   private bindJoystick(): void {
@@ -186,7 +224,11 @@ export class TouchControls {
       event.preventDefault();
       event.stopPropagation();
       this.joystickPointer = event.pointerId;
-      this.joystick.setPointerCapture?.(event.pointerId);
+      try {
+        this.joystick.setPointerCapture?.(event.pointerId);
+      } catch {
+        /* idem: captura é conveniência, não requisito */
+      }
       move(event.clientX, event.clientY);
     });
     this.joystick.addEventListener('pointermove', (event) => {
@@ -201,12 +243,17 @@ export class TouchControls {
     };
     this.joystick.addEventListener('pointerup', end);
     this.joystick.addEventListener('pointercancel', end);
+    this.joystick.addEventListener('lostpointercapture', end);
   }
 
   /** Arrastar na cena gira a câmera; dois dedos dão pinça. */
   private bindCameraGestures(canvas: HTMLCanvasElement): void {
     canvas.addEventListener('pointerdown', (event) => {
-      canvas.setPointerCapture?.(event.pointerId);
+      try {
+        canvas.setPointerCapture?.(event.pointerId);
+      } catch {
+        /* idem */
+      }
       this.cameraPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (this.cameraPointers.size === 2) this.pinchDistance = this.currentPinchDistance();
     });
@@ -247,11 +294,31 @@ export class TouchControls {
   /** Mostra só os botões da máquina ativa. */
   setMachine(machine: MachineId): void {
     this.root.dataset.machine = machine;
+    for (const [id, button] of this.machineButtons) {
+      button.classList.toggle('is-active', id === machine);
+    }
   }
 
   setIgnition(on: boolean): void {
     const button = this.sysButtons.find((b) => b.dataset.action === 'ignition');
     button?.classList.toggle('is-on', on);
+  }
+
+  get drawerOpen(): boolean {
+    return !this.drawer.hidden;
+  }
+
+  toggleDrawer(open: boolean): void {
+    this.drawer.hidden = !open;
+    this.drawerToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    this.drawerToggle.classList.toggle('is-open', open);
+  }
+
+  /** Solta o joystick e os botões (troca de máquina, menu, retrato). */
+  releaseAll(): void {
+    this.joystickPointer = null;
+    this.knob.style.transform = 'translate(0px, 0px)';
+    for (const button of this.displayedPadButtons()) button.classList.remove('is-down');
   }
 
   show(): void {
@@ -264,6 +331,23 @@ export class TouchControls {
 
   get visible(): boolean {
     return this.root.classList.contains('is-visible');
+  }
+
+  /** Botões de articulação visíveis (teste de multitouch e releaseAll). */
+  padButtonNodes(): HTMLButtonElement[] {
+    return this.displayedPadButtons();
+  }
+
+  private displayedPadButtons(): HTMLButtonElement[] {
+    return this.padButtons.map((b) => b.node).filter((node) => node.offsetParent !== null || !node.hidden);
+  }
+
+  get drawerElement(): HTMLDivElement {
+    return this.drawer;
+  }
+
+  get machineButtonNodes(): HTMLButtonElement[] {
+    return [...this.machineButtons.values()];
   }
 }
 

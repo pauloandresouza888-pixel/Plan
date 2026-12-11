@@ -195,6 +195,7 @@ scripts/
   ui-smoke.ts        teste de fumaça da interface em jsdom
   i18n-check.ts      confere se todo texto usado existe em pt-BR.ts
   earth-check.ts     bancada da terra (9 testes obrigatórios da Etapa 2 + máquina real)
+  operacao-check.ts  operação com o jogo inteiro: joystick, ciclos, pistões, multitouch
   make-icons.py      desenha os ícones do app (Python puro, sem editor de imagem)
   dom-env.ts         ambiente de navegador mínimo para os testes de interface
 docs/
@@ -209,16 +210,25 @@ mantém a porta aberta para rede/multiplayer mais adiante.
 
 ## Verificações automáticas (sem navegador)
 
-Cinco bancadas rodam em Node, sem abrir o jogo:
+Seis bancadas rodam em Node, sem abrir o jogo:
 
 ```bash
-npm run check          # roda as cinco em sequência (107 verificações)
-npm run check:physics  # 23 verificações de física (simulação real a 60 Hz)
-npm run check:world    # 25 verificações de terreno, rochas, céu e câmera
-npm run check:ui       # 30 verificações de interface/entrada/save (jsdom)
-npm run check:earth    # 29 verificações de terra escavável (voxels/partículas/máquina)
-npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
+npm run check            # roda todas em sequência (139 verificações)
+npm run check:physics    # 24 verificações de física (simulação real a 60 Hz)
+npm run check:world      # 25 verificações de terreno, rochas, céu e câmera
+npm run check:ui         # 35 verificações de interface/entrada/save (jsdom)
+npm run check:earth      # 29 verificações de terra escavável (voxels/partículas/máquina)
+npm run check:operacao   # 26 verificações de operação com o jogo inteiro
+npm run check:i18n       # 82 referências de texto conferidas contra pt-BR.ts
 ```
+
+`check:operacao` é a bancada da correção da Etapa 2: monta o mundo real do jogo,
+entra pelo **joystick e pelos botões de toque** (não por comandos sintéticos) e
+mede frente/ré/curva/giro no lugar, soltura dos comandos, giro da torre sem
+mudar a direção das esteiras, concha que encosta/corta/recua/levanta, cinco
+ciclos escavar → levantar → despejar sem romper junta, coerência dos pistões
+(inclusive depois de uma ruptura) e multitouch com a câmera não capturando os
+toques dos controles.
 
 A bancada de física monta o **mesmo** mundo do jogo (mesmas classes, mesmo
 terreno, mesmo monitor de juntas), roda o simulador e mede: assentamento,
@@ -232,8 +242,12 @@ explicação de como a força das juntas é estimada.
 
 ## Limitações conhecidas
 
-- **Não houve teste em aparelho real.** O que foi executado está listado em
-  `docs/TESTES.md`; desempenho em celular é estimativa, não medição.
+- **Não houve teste em aparelho real nem em navegador.** O que foi executado
+  está listado em `docs/TESTES.md`; desempenho e toque em celular são
+  estimativas, não medições. O layout de toque foi verificado por auditoria do
+  CSS + jsdom (estrutura, alvos de 44 px, uma coluna flex, safe-area e consultas
+  por contêiner), mas **não** foi visto em 844×390 nem em 740×360 de verdade —
+  não há navegador no ambiente.
 - O bundle tem ~4,9 MB (1,8 MB gzip) porque o WASM do Rapier vai embutido num
   único arquivo — é o primeiro carregamento, depois fica em cache.
 - A força de reação das juntas é **estimada** (o Rapier 0.21 não expõe esse
