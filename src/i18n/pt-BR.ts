@@ -67,7 +67,7 @@ export const ptBR = {
     boom: 'Lança',
     arm: 'Braço',
     bucket: 'Caçamba',
-    slew: 'Giro da base',
+    slew: 'Giro',
     bed: 'Basculante',
     bedUp: 'Subir',
     bedDown: 'Baixar',

@@ -578,6 +578,10 @@ body {
   letter-spacing: 0.3px;
   text-transform: uppercase;
   color: #c9d8e8;
+  max-width: 46px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pad-button.is-down {
