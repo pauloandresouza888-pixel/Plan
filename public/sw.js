@@ -9,8 +9,12 @@
  *
  * Não guarda nada de terceiros, não intercepta POST e não mexe em outros hosts.
  */
-const CACHE = 'obra-torta-v1';
-const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-180.png'];
+const CACHE = 'obra-torta-v2';
+// Tudo relativo ao escopo de registro: na raiz (`/`) ou numa subpasta do GitHub
+// Pages (`/Plan/`) o mesmo arquivo serve.
+const SCOPE = self.registration.scope;
+const shellPath = (file) => new URL(file, SCOPE).href;
+const SHELL = [SCOPE, shellPath('manifest.webmanifest'), shellPath('icon-192.png'), shellPath('icon-512.png'), shellPath('icon-180.png')];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -43,10 +47,10 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('/', copy));
+          caches.open(CACHE).then((cache) => cache.put(SCOPE, copy));
           return response;
         })
-        .catch(() => caches.match('/').then((cached) => cached ?? Response.error())),
+        .catch(() => caches.match(SCOPE).then((cached) => cached ?? Response.error())),
     );
     return;
   }
@@ -55,7 +59,7 @@ self.addEventListener('fetch', (event) => {
     caches.match(request).then((cached) => {
       if (cached) return cached;
       return fetch(request).then((response) => {
-        if (response.ok && (url.pathname.startsWith('/assets/') || /\.(png|webmanifest)$/.test(url.pathname))) {
+        if (response.ok && (url.pathname.includes('/assets/') || /\.(png|webmanifest)$/.test(url.pathname))) {
           const copy = response.clone();
           caches.open(CACHE).then((cache) => cache.put(request, copy));
         }

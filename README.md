@@ -96,8 +96,13 @@ tela cheia, em paisagem, sem barra de endereço — e depois do primeiro
 carregamento ele abre sem internet. Não precisa de Mac, Xcode, conta de
 desenvolvedor nem App Store.
 
-1. **Servidor HTTPS.** Safari exige HTTPS para instalar. Use o link de preview
-   (ou qualquer hospedagem estática do `dist/`):
+O link público é publicado pelo GitHub Pages a cada push (workflow
+`.github/workflows/pages.yml`): **https://pauloandresouza888-pixel.github.io/Plan/**
+— esse endereço não expira junto com a sessão, então é o que vale para instalar no
+celular.
+
+Para rodar localmente (Safari exige HTTPS para instalar; em `localhost` o iPhone
+não alcança):
 
    ```bash
    npm install

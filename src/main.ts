@@ -369,7 +369,7 @@ async function bootstrap(): Promise<void> {
 function registerServiceWorker(): void {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((error: unknown) => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((error: unknown) => {
       // Falhar aqui não quebra o jogo: ele só continua sem modo offline.
       console.warn('[Obra Torta] service worker não registrado', error);
     });
