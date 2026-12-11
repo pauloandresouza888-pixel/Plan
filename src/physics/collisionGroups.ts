@@ -18,7 +18,18 @@ export const GROUP_MACHINE_B = 1 << 2;
  */
 export const GROUP_SOIL = 1 << 3;
 
-const ALL_GROUPS = GROUP_WORLD | GROUP_MACHINE_A | GROUP_MACHINE_B | GROUP_SOIL;
+/**
+ * Chão escavável (chunks de voxels). Bit próprio porque a **concha** não colide
+ * com ele: a casca é espessa e, se ela parasse na terra, a concha nunca entraria
+ * no chão — era fisicamente impossível escavar (medido na bancada). A concha
+ * continua colidindo com a terra solta (senão não seguraria nada), com as
+ * rochas e com o anel de terreno.
+ */
+export const GROUP_VOXEL = 1 << 4;
+/** Identifica a concha, que escava os chunks de voxel em vez de bater neles. */
+export const GROUP_BUCKET = 1 << 5;
+
+const ALL_GROUPS = GROUP_WORLD | GROUP_MACHINE_A | GROUP_MACHINE_B | GROUP_SOIL | GROUP_VOXEL | GROUP_BUCKET;
 
 /** Monta o valor de `setCollisionGroups`: membros nos 16 bits altos, filtro nos baixos. */
 export function interactionGroups(membership: number, filter: number): number {
@@ -29,6 +40,20 @@ export const WORLD_GROUPS = interactionGroups(GROUP_WORLD, ALL_GROUPS);
 
 /** Grupo da terra solta: colide com mundo, máquinas e consigo mesma. */
 export const SOIL_GROUPS = interactionGroups(GROUP_SOIL, ALL_GROUPS);
+
+/** Chão escavável (chunks de voxels). */
+export const VOXEL_GROUPS = interactionGroups(GROUP_VOXEL, ALL_GROUPS);
+
+/**
+ * Concha: pertence à máquina (não colide com as próprias peças), colide com o
+ * mundo, a terra solta, as rochas e a outra máquina — e **não** colide com os
+ * chunks de terra, que ela escava. Se a junta da concha romper, a máquina volta
+ * esta máscara ao normal (senão a concha cairia atravessando o chão).
+ */
+export const BUCKET_GROUPS = interactionGroups(
+  GROUP_MACHINE_B | GROUP_BUCKET,
+  ALL_GROUPS & ~(GROUP_MACHINE_B | GROUP_BUCKET | GROUP_VOXEL),
+);
 
 /** Grupo de uma máquina: colide com o mundo e com as outras máquinas, nunca consigo mesma. */
 export function machineGroups(machineBit: number): number {

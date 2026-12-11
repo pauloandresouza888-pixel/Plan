@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { RAPIER, type Collider, type Physics } from '../physics/physics';
-import { WORLD_GROUPS } from '../physics/collisionGroups';
+import { VOXEL_GROUPS } from '../physics/collisionGroups';
 import { COLORS } from '../render/palette';
 import type { SoilField } from './soilField';
 
@@ -184,7 +184,7 @@ export class SoilChunks {
       const desc = RAPIER.ColliderDesc.trimesh(vertices, tris)
         .setFriction(1.1)
         .setRestitution(0)
-        .setCollisionGroups(WORLD_GROUPS);
+        .setCollisionGroups(VOXEL_GROUPS);
       entry.collider = this.physics.createCollider(desc, this.body);
     }
 

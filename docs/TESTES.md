@@ -36,8 +36,8 @@ npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
 npm run check:world    # 25 verificações de terreno/rochas/céu/câmera
 npm run check:ui       # 30 verificações da interface/entrada em jsdom
 npm run check:physics  # 23 verificações de física em Node (simulação real)
-npm run check:earth    # 22 verificações de terra escavável em Node
-npm run check          # as cinco em sequência (100 verificações)
+npm run check:earth    # 29 verificações de terra escavável em Node
+npm run check          # as cinco em sequência (107 verificações)
 ```
 
 ## 3. Bancada de física — 23 verificações ✅
@@ -273,7 +273,7 @@ Ambiente alvo: Android Chrome e iPhone Safari, em paisagem, mesmo Wi-Fi
 | 18 | iPhone com notch: HUD não fica embaixo do recorte (`viewport-fit=cover`) | ⏳ |
 
 
-## 11. Etapa 2 — terra escavável (22 verificações ✅)
+## 11. Etapa 2 — terra escavável (29 verificações ✅)
 
 `scripts/earth-check.ts` monta o mundo do jogo em Node (mesma `Terrain`, mesmo
 `Physics` com Rapier de verdade), escava com uma caixa fixa no lugar da concha e
@@ -283,7 +283,7 @@ mede. Roda com `npm run check:earth` e sai com código 1 se algo falhar.
 
 | # | Teste obrigatório | Resultado medido |
 | --- | --- | --- |
-| 1 | Escava só dentro da concha | 38 células removidas, **0** fora do volume interno (pior excesso 0,000 m); taxa **0,53 m³/s** (limite 0,5) |
+| 1 | Escava só dentro da concha | 38 células removidas, **0** fora do volume da ferramenta (pior excesso 0,000 m); taxa **0,52 m³/s** (limite 0,5) |
 | 2 | Grão parado vira voxel | 1 grão → **0** após 1,5 s + folga; volume devolvido 0,00305 m³ (esperado 0,00305) |
 | 3 | Voxel escavado volta a ser partícula | 38 partículas com 0,313 m³; assentaram (0 ativas, 50 conversões); reescavar gerou 60 partículas novas |
 | 4 | Volume conservado em 2 % em 300 passos | 4215,188 → 4215,188 m³ (**erro 0,0000 %**) |
@@ -293,11 +293,32 @@ mede. Roda com `npm run check:earth` e sai com código 1 se algo falhar.
 | 8 | Reconstrução por quadro dentro do limite | máx **2** chunks/quadro (limite 2 na qualidade baixa), pior fila 2 sujos |
 | 9 | Nenhuma terra sai do mapa | perdas **0,00e+0 m³** (fora do mapa 0, dentro do quadrado 0) |
 
-Outras 13 verificações da mesma bancada: grade 160×32×160 com célula de 0,25 m,
+Outras 20 verificações da mesma bancada: grade 160×32×160 com célula de 0,25 m,
 chunks 10×2×10 de 16³, bordas limpas, terra em volta do buraco continua sólida,
 grão de teste nasceu, volume do grão voltou para a grade, escavação cobriu a área,
-sem NaN nos contadores, bordas do quadrado sem terra e terra despejada dentro do
-quadrado.
+sem NaN nos contadores, bordas do quadrado sem terra, terra despejada dentro do
+quadrado — e o bloco da seção 11.1.1, com a escavadeira de verdade.
+
+### 11.1.1 Escavadeira de verdade (não é caixa de teste)
+
+Os nove testes acima usam uma caixa fixa no lugar da concha, para poder medir.
+Este bloco usa a **mesma classe `Excavator` do jogo** (motor diesel, juntas, HUD
+de esforço) num mundo próprio, e roda o gesto do jogador:
+
+| Etapa do gesto | Resultado medido |
+| --- | --- |
+| Alavancas soltas por 1 s | **0,000 m³** escavados (concha parada não come o chão) |
+| Sobe, abre, desce, estica o braço, enche | **1,26 m³** escavados em ~7,5 s (0,17 m³/s) |
+| Terra no colo da concha | **34 grãos** (0,19 m³) |
+| Levanta carregada | concha de 0,22 m para **1,07 m**, 34 grãos, **0 juntas rompidas** |
+| Abre para despejar | 34 → **14 grãos** na concha |
+| Volume total na manobra | 4215,188 → **4215,188 m³** (0,0000 %) e perdas **0,00 m³** |
+
+Isso corrigiu três defeitos que só apareceram com a máquina real (e que a caixa
+de teste escondia): a concha não conseguia chegar em nenhuma célula, ela abria
+para o lado errado (a boca ficava longe da máquina, então a terra era empurrada
+para fora) e a junta da concha rompia em uso normal (pico medido de 367 kN contra
+o limite antigo de 110 kN).
 
 ### 11.2 Números de desempenho medidos (Node, x86 — **não é celular**)
 
@@ -372,6 +393,9 @@ recomendação registrada é manter o preset baixa no celular.
 | Colisor dos grãos | esfera de 0,72 do raio (0,10–0,12 m) para o empacotamento exigido ser possível | ⚠️ decidido e documentado na SPEC |
 | Terra atravessando o chão | partículas rápidas passavam pelo trimesh (sem espessura); resolvido com teto de 6 m/s, CCD ligado por partícula rápida e rede de segurança que devolve o volume | ⚠️ corrigido na bancada |
 | Caçamba apoiada no chão | com a concha aberta e mais pesada, o teste de física precisa acionar a caçamba no sentido que tem folga (o batente de 0,5 rad é alcançado apoiada) | ⚠️ teste ajustado, comportamento do jogo normal |
+| Concha × chunks de voxel | a concha **não** colide com o chão escavável (senão nunca entra nele); continua colidindo com terra solta, rochas e terreno. Se a junta romper, a colisão volta | ⚠️ decidido e documentado na SPEC §6.1 |
+| Volume de escavação | é o volume da concha + mordida dos dentes (0,38 m para baixo no mundo, 0,15 m para a boca), não só o interior: só o interior nunca alcançava uma célula | ⚠️ desvio justificado e medido |
+| Escavar exige comando | sem alavanca acionada a concha não remove nada (evita a máquina afundar sozinha com o peso) | ⚠️ regra de projeto |
 
 ## 13. Como repetir os testes
 

@@ -63,8 +63,9 @@ bloqueando a porta 5173 (ou uma rede de convidados que isola os dispositivos).
 
 1. Ligue o motor com `I` e troque para a escavadeira com `Tab` (ou o botão
    **Trocar** no HUD do celular).
-2. Encoste a concha (boca) no chão com lança/braço e feche a caçamba: a terra
-   vira grãos e torrões dentro da concha, a 0,5 m³/s.
+2. Desça a concha até encostar no chão (lança `R`/`F` e braço `T`/`G`) e feche a
+   caçamba com `Y`: a terra vira grãos e torrões dentro da concha, a 0,5 m³/s.
+   Escavar exige comando — concha parada não come o chão.
 3. Levante, gire com `Q`/`E` e abra a caçamba com `Y`/`H` para despejar. O monte
    fica no chão e assenta (vira voxel) depois de 1,5 s parado.
 4. Escavar de novo no mesmo lugar funciona: a terra assentada volta a ser
@@ -161,11 +162,11 @@ mantém a porta aberta para rede/multiplayer mais adiante.
 Cinco bancadas rodam em Node, sem abrir o jogo:
 
 ```bash
-npm run check          # roda as cinco em sequência (100 verificações)
+npm run check          # roda as cinco em sequência (107 verificações)
 npm run check:physics  # 23 verificações de física (simulação real a 60 Hz)
 npm run check:world    # 25 verificações de terreno, rochas, céu e câmera
 npm run check:ui       # 30 verificações de interface/entrada/save (jsdom)
-npm run check:earth    # 22 verificações de terra escavável (voxels/partículas)
+npm run check:earth    # 29 verificações de terra escavável (voxels/partículas/máquina)
 npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
 ```
 

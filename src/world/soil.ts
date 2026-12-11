@@ -104,6 +104,7 @@ export class SoilSystem {
   private readonly m4 = new THREE.Matrix4();
   private readonly inv = new THREE.Matrix4();
   private readonly local = new THREE.Vector3();
+  private readonly upLocal = new THREE.Vector3();
   private readonly corner = new THREE.Vector3();
   private readonly center = new THREE.Vector3();
   private readonly aabbMin = new THREE.Vector3();
@@ -250,6 +251,11 @@ export class SoilSystem {
     const hx = tool.half.x;
     const hy = tool.half.y;
     const hz = tool.half.z;
+    // Mordida dos dentes: para baixo **no mundo** (direção da gravidade levada
+    // para o espaço local) e para a boca (−z local).
+    const biteDown = tool.bite ? tool.bite.y : 0;
+    const biteForward = tool.bite ? tool.bite.z : 0;
+    this.upLocal.set(0, 1, 0).transformDirection(this.inv);
     for (let cz = cz0; cz <= cz1; cz++) {
       for (let cy = cy0; cy <= cy1; cy++) {
         for (let cx = cx0; cx <= cx1; cx++) {
@@ -260,13 +266,24 @@ export class SoilSystem {
           this.local
             .set(field.cellCenterX(cx), field.cellCenterY(cy), field.cellCenterZ(cz))
             .applyMatrix4(this.inv);
-          if (
-            Math.abs(this.local.x - tool.center.x) > hx ||
-            Math.abs(this.local.y - tool.center.y) > hy ||
-            Math.abs(this.local.z - tool.center.z) > hz
-          ) {
-            continue;
+          // A mordida para baixo é testada em 3 amostras ao longo do eixo
+          // vertical local (barato e cobre a célula inteira, que tem 0,25 m).
+          let inside = false;
+          for (let s = 0; s <= 2 && !inside; s++) {
+            const t = (biteDown * s) / 2;
+            const px = this.local.x + this.upLocal.x * t;
+            const py = this.local.y + this.upLocal.y * t;
+            const pz = this.local.z + this.upLocal.z * t;
+            const ly = py - tool.center.y;
+            const lz = pz - tool.center.z;
+            inside =
+              Math.abs(px - tool.center.x) <= hx &&
+              ly <= hy &&
+              ly >= -hy &&
+              lz >= -hz &&
+              lz <= hz + biteForward;
           }
+          if (!inside) continue;
           candidates.push(index);
         }
       }

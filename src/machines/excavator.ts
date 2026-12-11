@@ -12,20 +12,25 @@
  */
 import * as THREE from 'three';
 import { RAPIER, type Physics, type ImpulseJoint, type RigidBody } from '../physics/physics';
-import { GROUP_MACHINE_B, machineGroups } from '../physics/collisionGroups';
+import { BUCKET_GROUPS, GROUP_MACHINE_B, machineGroups } from '../physics/collisionGroups';
 import type { EventBus } from '../core/events';
 import type { MachineState } from '../core/gameState';
 import type { Terrain } from '../world/terrain';
 import { DieselEngine } from './dieselEngine';
-import { Machine, type DigTool, type MachineControls, type MachineSpawn } from './machine';
+import { Machine, NO_DIG_TOOLS, type DigTool, type MachineControls, type MachineSpawn } from './machine';
 import { SOIL_CONFIG } from '../config/terra';
 import { Piston } from './piston';
 import { COLORS } from '../render/palette';
 import { meshBox, meshCylinder, place } from '../render/shapes';
 
-const BOOM_FORCE = 30000;
-const ARM_FORCE = 22000;
-const BUCKET_FORCE = 15000;
+// Forças com folga para carregar terra: uma concha cheia (0,4 m³ de solo úmido)
+// pesa ~800 kg a 6 m da torre, o que dá ~50 kN·m de momento na lança. Com os
+// valores antigos (30/22/15 kN·m) a máquina não levantava a concha cheia e
+// afundava escavando. A terra continua sobrecarregando a junta quando passa
+// muito disso (limites de ruptura na tabela de juntas).
+const BOOM_FORCE = 90000;
+const ARM_FORCE = 80000;
+const BUCKET_FORCE = 45000;
 const SLEW_FORCE = 60000; // torque de giro da torre (kN·m reais são ainda maiores)
 
 const BOOM_SPEED = 0.85; // rad/s
@@ -58,6 +63,10 @@ export class Excavator extends Machine {
   private readonly terrain: Terrain;
   private readonly pistons: Piston[] = [];
   private readonly toolList: DigTool[] = [];
+  /** Colisores da concha: voltam ao grupo normal se a junta romper. */
+  private readonly bucketColliders: RAPIER.Collider[] = [];
+  /** Alavanca de comando acionada neste quadro (só então a concha escava). */
+  private operating = false;
   private readonly pa1 = new THREE.Vector3();
   private readonly pa2 = new THREE.Vector3();
   private readonly pa3 = new THREE.Vector3();
@@ -220,7 +229,7 @@ export class Excavator extends Machine {
     );
     this.boomJoint.setContactsEnabled(false);
     // Sem queda livre da lança: o limite inferior mantém a caçamba bem acima do chão.
-    this.boomJoint.setLimits(-0.02, 1.25);
+    this.boomJoint.setLimits(-0.45, 1.25);
     this.boomJoint.configureMotorModel(RAPIER.MotorModel.ForceBased);
     this.boomJoint.setMotorMaxForce(BOOM_FORCE);
     this.boomJoint.configureMotorVelocity(0, 200000);
@@ -263,7 +272,7 @@ export class Excavator extends Machine {
     this.armJoint.setContactsEnabled(false);
     // Limite inferior folgado: com o braço todo dobrado a caçamba encostava no chão
     // e o atrito travava o giro da torre.
-    this.armJoint.setLimits(-1.55, 0.6);
+    this.armJoint.setLimits(-1.75, 0.6);
     this.armJoint.configureMotorModel(RAPIER.MotorModel.ForceBased);
     this.armJoint.setMotorMaxForce(ARM_FORCE);
     this.armJoint.configureMotorVelocity(0, 140000);
@@ -280,6 +289,10 @@ export class Excavator extends Machine {
     // uma caixa fechada: com caixa fechada a terra nasceria dentro de um corpo
     // sólido e seria ejetada. Com a concha, a terra fica dentro e só cai quando
     // a boca vira para baixo — que é justamente o gesto de despejar.
+    //
+    // A **boca fica do lado da máquina** (+z local), como numa escavadeira de
+    // verdade: assim a borda de corte é o que entra na terra quando o braço
+    // recolhe, e o material entra na concha em vez de ser empurrado para fora.
     // Volume dos 4 colisores ≈ 0,275 m³; densidade 720 => ~198 kg (mesma massa
     // de antes, para não mudar o equilíbrio medido na Etapa 1).
     const wall = BUCKET_WALL;
@@ -287,20 +300,23 @@ export class Excavator extends Machine {
     const fy = BUCKET_HALF_Y;
     const fz = BUCKET_HALF_Z;
     const bucketDensity = 720;
+    this.bucketColliders.length = 0;
     const bucketShapes: Array<{ desc: RAPIER.ColliderDesc; x: number; y: number; z: number }> = [
       { desc: RAPIER.ColliderDesc.cuboid(fx, BUCKET_FLOOR / 2, fz), x: 0, y: -fy + BUCKET_FLOOR / 2, z: 0 },
       { desc: RAPIER.ColliderDesc.cuboid(wall / 2, fy, fz), x: -fx + wall / 2, y: 0, z: 0 },
       { desc: RAPIER.ColliderDesc.cuboid(wall / 2, fy, fz), x: fx - wall / 2, y: 0, z: 0 },
-      { desc: RAPIER.ColliderDesc.cuboid(fx, fy, wall / 2), x: 0, y: 0, z: fz - wall / 2 },
+      { desc: RAPIER.ColliderDesc.cuboid(fx, fy, wall / 2), x: 0, y: 0, z: -fz + wall / 2 },
     ];
     for (const shape of bucketShapes) {
-      this.physics.createCollider(
-        shape.desc
-          .setTranslation(shape.x, shape.y, shape.z)
-          .setDensity(bucketDensity)
-          .setFriction(0.9)
-          .setCollisionGroups(group),
-        bucket,
+      this.bucketColliders.push(
+        this.physics.createCollider(
+          shape.desc
+            .setTranslation(shape.x, shape.y, shape.z)
+            .setDensity(bucketDensity)
+            .setFriction(0.9)
+            .setCollisionGroups(BUCKET_GROUPS),
+          bucket,
+        ),
       );
     }
     const bucketMat = this.newMaterial(COLORS.bucket);
@@ -310,11 +326,11 @@ export class Excavator extends Machine {
     place(meshBox(fx * 2, BUCKET_FLOOR, fz * 2, 0.03, bucketMat), bucketMesh, 0, -fy + BUCKET_FLOOR / 2, 0);
     place(meshBox(wall, fy * 2, fz * 2, 0.02, bucketMat), bucketMesh, -fx + wall / 2, 0, 0);
     place(meshBox(wall, fy * 2, fz * 2, 0.02, bucketMat), bucketMesh, fx - wall / 2, 0, 0);
-    place(meshBox(fx * 2, fy * 2, wall, 0.02, bucketMat), bucketMesh, 0, 0, fz - wall / 2);
-    // Borda de corte e dentes na boca da concha.
-    place(meshBox(fx * 2, 0.12, 0.12, 0.02, boomDark), bucketMesh, 0, -fy + 0.02, -fz + 0.05);
+    place(meshBox(fx * 2, fy * 2, wall, 0.02, bucketMat), bucketMesh, 0, 0, -fz + wall / 2);
+    // Borda de corte e dentes na boca da concha (lado da máquina, +z).
+    place(meshBox(fx * 2, 0.12, 0.12, 0.02, boomDark), bucketMesh, 0, -fy + 0.02, fz - 0.05);
     for (let i = -1; i <= 1; i++) {
-      place(meshBox(0.14, 0.14, 0.16, 0.02, boomDark), bucketMesh, i * 0.32, -fy - 0.02, -fz - 0.03);
+      place(meshBox(0.14, 0.14, 0.16, 0.02, boomDark), bucketMesh, i * 0.32, -fy - 0.02, fz + 0.03);
     }
     this.addPart({
       id: 'bucket',
@@ -343,8 +359,12 @@ export class Excavator extends Machine {
     const bucketMass = bucket.mass();
     const boomMass = boom.mass();
 
-    // Grupos de ruptura. Os limites têm folga de 6 a 10× a carga estática:
-    // escavar encostando no chão não quebra, bater de verdade quebra.
+    // Grupos de ruptura. Os limites têm folga de 6 a 10× a carga estática, mais
+    // a carga da terra dentro da concha (um balde cheio são ~700 kg em contato
+    // com o fundo, que o estimador enxerga como impulso). Calibrado na bancada:
+    // concha cheia escavando fica em ~1/3 do limite; queda de 8 m passa de 100 %.
+    // Medido na bancada de terra: escavar segurando 34 grãos dá pico de 367 kN na
+    // junta da concha, então o limite dela ficou em 550 kN (1,5× o pico).
     this.addLink({
       partId: 'upper',
       labelKey: 'slew',
@@ -352,7 +372,7 @@ export class Excavator extends Machine {
       parent: base,
       child: upper,
       breakGroup: 'slew',
-      forceLimit: 220000,
+      forceLimit: 400000,
       subtreeMass: upper.mass() + boomMass + armMass + bucketMass,
     });
     this.addLink({
@@ -362,7 +382,7 @@ export class Excavator extends Machine {
       parent: upper,
       child: boom,
       breakGroup: 'boom',
-      forceLimit: 160000,
+      forceLimit: 380000,
       subtreeMass: boomMass + armMass + bucketMass,
     });
     this.addLink({
@@ -372,7 +392,7 @@ export class Excavator extends Machine {
       parent: boom,
       child: arm,
       breakGroup: 'arm',
-      forceLimit: 120000,
+      forceLimit: 320000,
       subtreeMass: armMass + bucketMass,
     });
     this.addLink({
@@ -382,7 +402,7 @@ export class Excavator extends Machine {
       parent: arm,
       child: bucket,
       breakGroup: 'bucket',
-      forceLimit: 110000,
+      forceLimit: 550000,
       subtreeMass: bucketMass,
     });
 
@@ -401,17 +421,17 @@ export class Excavator extends Machine {
     this.toolList.length = 0;
     this.toolList.push({
       body: bucket,
-      // Interior: y de (-fy + fundo) até +fy; z da boca (-fz) até a traseira.
-      center: new THREE.Vector3(
-        0,
-        (-BUCKET_HALF_Y + BUCKET_FLOOR + BUCKET_HALF_Y) / 2,
-        (-BUCKET_HALF_Z + BUCKET_HALF_Z - BUCKET_WALL) / 2,
-      ),
+      // Volume de escavação = a concha inteira (casca + interior) com folga. O
+      // interior sozinho não funciona: a casca é espessa e para na terra antes de
+      // o interior chegar numa célula. Como a casca é o que raspa e quebra o
+      // solo, é ela (mais uma folga) que define o que sai.
+      center: new THREE.Vector3(0, 0, 0),
       half: new THREE.Vector3(
-        Math.max(0.1, BUCKET_HALF_X - BUCKET_WALL - margin),
-        Math.max(0.1, BUCKET_HALF_Y - BUCKET_FLOOR / 2 - margin),
-        Math.max(0.1, BUCKET_HALF_Z - BUCKET_WALL / 2 - margin),
+        BUCKET_HALF_X - margin,
+        BUCKET_HALF_Y - margin,
+        BUCKET_HALF_Z - margin,
       ),
+      bite: new THREE.Vector3(0, SOIL_CONFIG.bucketBiteDown, SOIL_CONFIG.bucketBiteForward),
     });
   }
 
@@ -423,6 +443,16 @@ export class Excavator extends Machine {
   protected onUpdate(dt: number, controls: MachineControls): void {
     void dt;
     const power = this.engine.running ? this.engine.powerFactor : 0.1;
+    // Escavar exige comando: com as alavancas soltas a concha não come o chão
+    // parada (só o peso apoiado), que era o que afundava a máquina sozinha.
+    // Junta rompida: a concha volta a colidir com o chão (senão cairia
+    // atravessando o terreno) e para de escavar.
+    if (this.brokenCount > 0 && this.bucketColliders.length > 0) {
+      for (const collider of this.bucketColliders) collider.setCollisionGroups(machineGroups(GROUP_MACHINE_B));
+      this.bucketColliders.length = 0;
+    }
+    this.operating =
+      Math.abs(controls.boom) + Math.abs(controls.arm) + Math.abs(controls.bucket) + Math.abs(controls.slew) > 0.01;
 
     if (this.slew.isValid()) {
       this.slew.setMotorMaxForce(SLEW_FORCE * power);
@@ -507,6 +537,9 @@ export class Excavator extends Machine {
 
   /** Caixa interna da concha: é o que a terra escavável enxerga. */
   override get digTools(): readonly DigTool[] {
+    // Máquina com junta rompida não escava: sem isso o braço caído arrastaria a
+    // concha pelo chão comendo o canteiro inteiro.
+    if (this.brokenCount > 0 || !this.operating) return NO_DIG_TOOLS;
     return this.toolList;
   }
 }

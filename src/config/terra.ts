@@ -44,6 +44,14 @@ export interface SoilConfig {
   readonly digRate: number;
   /** Recuo das paredes da concha na hora de escavar (m). */
   readonly bucketMargin: number;
+  /**
+   * Mordida dos dentes (m): avanço do volume de escavação para baixo e para a
+   * boca da concha. 0,30 m para baixo cobre a célula logo abaixo da borda de
+   * corte; 0,15 m na boca acompanha os dentes. A casca continua com colisor, e
+   * só o que está dentro do volume (interior + mordida) é removido.
+   */
+  readonly bucketBiteDown: number;
+  readonly bucketBiteForward: number;
   /** Raio mínimo/máximo dos grãos (m) — é o raio *representado* (volume). */
   readonly grainRadiusMin: number;
   readonly grainRadiusMax: number;
@@ -122,6 +130,8 @@ export const SOIL_CONFIG: SoilConfig = {
 
   digRate: 0.5,
   bucketMargin: 0.05,
+  bucketBiteDown: 0.38,
+  bucketBiteForward: 0.15,
 
   // Grãos no topo da faixa permitida: menos corpos para o mesmo volume e menos
   // contatos por metro cúbico (o custo do solver é o gargalo no celular).

@@ -12,6 +12,9 @@
  *  8. reconstruções de chunk por quadro dentro do limite do preset;
  *  9. nenhuma terra sai do mapa no uso normal (perda = 0).
  *
+ * Fecha com um cenário de máquina de verdade: a escavadeira real escava, a
+ * concha segura a terra no colo, levanta com a carga e despeja.
+ *
  * Além de passar/falhar, imprime os números reais medidos (tempo de passo com N
  * partículas, orçamento recomendado, taxa de escavação, conversões).
  *
@@ -22,7 +25,11 @@ import { RAPIER, Physics } from '../src/physics/physics';
 import { Terrain } from '../src/world/terrain';
 import { SoilSystem } from '../src/world/soil';
 import { SoilField } from '../src/world/soilField';
-import type { DigTool } from '../src/machines/machine';
+import { Excavator } from '../src/machines/excavator';
+import { DieselEngine } from '../src/machines/dieselEngine';
+import { createMachineState } from '../src/core/gameState';
+import { EventBus } from '../src/core/events';
+import { NEUTRAL_CONTROLS, type DigTool, type MachineControls } from '../src/machines/machine';
 import { resolveQuality } from '../src/core/device';
 import { DEFAULT_SEED, Rng } from '../src/core/rng';
 import { SOIL_CONFIG } from '../src/config/terra';
@@ -348,6 +355,137 @@ const heavy = makeRig(55, 10, 10);
       `${Math.max(SOIL_CONFIG.minBudget, Math.floor((8000 * Math.max(1, particles.count)) / (avgMs * 1000 * 6)))} partículas ` +
       `(o jogo se auto-ajusta até o piso de ${SOIL_CONFIG.minBudget})`,
   );
+}
+
+
+// ---------------------------------------------------------------- 10
+console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
+{
+  // Aqui entra a escavadeira real (mesma classe do jogo), não a caixa de teste:
+  // é a prova de que o gesto do jogador funciona de ponta a ponta. Mundo próprio
+  // (física, terreno e terra novos) para não herdar montes dos testes anteriores.
+  const gamePhysics = new Physics();
+  await gamePhysics.init();
+  const gameTerrain = new Terrain({ seed: DEFAULT_SEED, size: 64, cells: quality.terrainCells });
+  const soil = new SoilSystem(new THREE.Scene(), gamePhysics, gameTerrain, quality, new Rng(78));
+  soil.build();
+  const initialVolume = soil.volume().total;
+  const machineState = createMachineState('excavator');
+  const excavator = new Excavator(
+    gamePhysics,
+    new EventBus(),
+    machineState,
+    new DieselEngine(machineState.engine, 120),
+    new THREE.Scene(),
+    gameTerrain,
+    { x: 6, z: 0, yaw: 0 },
+  );
+  excavator.engine.toggleIgnition();
+  const ctl = (p: Partial<MachineControls>): MachineControls => ({ ...NEUTRAL_CONTROLS, ...p });
+
+  const toolMatrix = new THREE.Matrix4();
+  const toolQuat = new THREE.Quaternion();
+  const point = new THREE.Vector3();
+  let tool: DigTool | undefined;
+  const grab = (): void => {
+    if (!tool) tool = excavator.digTools[0];
+  };
+  /** Grãos dentro do volume da concha (interior + casca). */
+  const grainsInBucket = (): number => {
+    if (!tool) return 0;
+    const t = tool.body.translation();
+    const r = tool.body.rotation();
+    toolQuat.set(r.x, r.y, r.z, r.w);
+    toolMatrix
+      .compose(new THREE.Vector3(t.x, t.y, t.z), toolQuat, new THREE.Vector3(1, 1, 1))
+      .invert();
+    let inside = 0;
+    for (let i = 0; i < soil.particles.grainCount; i++) {
+      const body = soil.particles.grainBodyAt(i);
+      if (!body) continue;
+      const p = body.translation();
+      point.set(p.x, p.y, p.z).applyMatrix4(toolMatrix);
+      if (
+        Math.abs(point.x - tool.center.x) <= tool.half.x + 0.04 &&
+        Math.abs(point.y - tool.center.y) <= tool.half.y + 0.04 &&
+        Math.abs(point.z - tool.center.z) <= tool.half.z + 0.04
+      ) {
+        inside++;
+      }
+    }
+    return inside;
+  };
+
+  const phase = (frames: number, c: Partial<MachineControls>): void => {
+    for (let i = 0; i < frames; i++) {
+      excavator.update(DT, ctl(c));
+      gamePhysics.step();
+      excavator.postStep(DT);
+      soil.update(DT, focus, excavator.digTools);
+      grab();
+    }
+  };
+
+  // 1) Parada (alavancas soltas) não pode escavar nada.
+  phase(60, {});
+  const idleDug = soil.stats.dugVolume;
+
+  // 2) Gesto do jogador: sobe, abre a concha, desce, estica o braço, enche.
+  phase(60, { boom: 1 });
+  phase(70, { bucket: -1 });
+  phase(110, { boom: -1 });
+  phase(120, { arm: -1 });
+  phase(90, { bucket: 1 });
+  const dug = soil.stats.dugVolume;
+  const carried = grainsInBucket();
+  const bucketY = tool ? tool.body.translation().y : 0;
+
+  // 3) Levanta com a carga, gira e despeja.
+  phase(120, { boom: 1 });
+  const liftedY = tool ? tool.body.translation().y : 0;
+  const carriedLifted = grainsInBucket();
+  phase(120, { slew: 1 });
+  phase(120, { bucket: -1 });
+  phase(150, {});
+  const carriedEnd = grainsInBucket();
+  const broken = excavator.brokenCount;
+  const v = soil.volume();
+
+  check('Concha parada não escava o chão', idleDug === 0, `${idleDug.toFixed(3)} m³ com as alavancas soltas por 1 s`);
+  check(
+    'Escavadeira de verdade abre buraco',
+    dug > 0.4,
+    `${dug.toFixed(3)} m³ escavados em ~7,5 s de manobra (taxa média ${(dug / 7.5).toFixed(3)} m³/s)`,
+  );
+  check(
+    'Concha segura a terra no colo',
+    carried >= 15,
+    `${carried} grãos dentro da concha (${(carried * 0.0056).toFixed(2)} m³)`,
+  );
+  check(
+    'Levanta carregada sem quebrar junta',
+    liftedY > bucketY + 0.4 && carriedLifted >= 10 && broken === 0,
+    `concha subiu de ${bucketY.toFixed(2)} m para ${liftedY.toFixed(2)} m levando ${carriedLifted} grãos, ` +
+      `${broken} juntas rompidas ${machineState.brokenJoints.map((b) => `${b.partId}@${Math.round(b.effort)}N/limite ${b.limit}N`).join(', ')}`,
+  );
+  check(
+    'Despeja e a terra fica no chão',
+    carriedEnd < carriedLifted,
+    `${carriedLifted} -> ${carriedEnd} grãos na concha depois de abrir`,
+  );
+  check(
+    'Volume conservado na manobra completa',
+    Math.abs(v.total - initialVolume) <= initialVolume * 0.02,
+    `${initialVolume.toFixed(3)} -> ${v.total.toFixed(3)} m³ (voxels ${v.voxels.toFixed(2)}, grãos ${v.grains.toFixed(3)}, torrões ${v.clods.toFixed(3)})`,
+  );
+  check(
+    'Nenhuma terra perdida com a máquina de verdade',
+    v.losses < 1e-6,
+    `perdas ${v.losses.toExponential(2)} m³`,
+  );
+
+  soil.dispose();
+  excavator.dispose();
 }
 
 // ---------------------------------------------------------------- 7 e 9

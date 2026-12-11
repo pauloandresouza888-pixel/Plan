@@ -313,13 +313,56 @@ chunks (~0,6 ms por chunk); reconstruir 2 chunks por quadro custa **≤ 1 ms**.
 ### Escavação
 
 A concha é uma **casca aberta** de 4 colisores (fundo, duas laterais e traseira;
-a boca fica livre), com ~198 kg. O volume interno considerado para escavar é
-0,88 × 0,68 × 0,74 m ≈ 0,44 m³, reduzido pela margem `bucketMargin` (0,05 m).
-Só viram partícula as células cujo **centro** está dentro desse volume — é o que
-garante o critério "escava só dentro da concha" (teste 1).
+a boca fica livre), com ~198 kg, e a **boca fica do lado da máquina** (+z local),
+como numa escavadeira de verdade: é a borda de corte que entra na terra quando o
+braço recolhe, e o material entra na concha em vez de ser empurrado para fora.
+
+O que vira partícula são as células cujo **centro** está dentro do volume da
+concha, mais a **mordida dos dentes**:
+
+| Peça do volume | Tamanho |
+| --- | --- |
+| Concha (casca + interior) | 1,10 × 0,90 × 0,90 m, menos `bucketMargin` (0,05 m) |
+| Mordida para baixo | 0,38 m **no mundo** (não no eixo da concha: inclinada, uma extensão local quase não desce) |
+| Mordida para a boca | 0,15 m no eixo local +z |
+
+Três decisões de projeto, todas medidas na bancada (e não deduzidas):
+
+1. **Volume interno sozinho não escava.** A casca tem 6–12 cm de espessura; ela
+   para na terra antes de o interior chegar numa célula. Com só o interior, a
+   concha raspava o chão e o contador ficava em 0,000 m³ para sempre. O volume
+   passou a ser a concha inteira + mordida.
+2. **A mordida é aplicada para baixo no eixo do mundo.** Aplicada no eixo local,
+   ela girava junto com a concha e, inclinada, quase não descia (testado).
+3. **A concha não colide com os chunks de voxel** (`GROUP_VOXEL` × `GROUP_BUCKET`
+   em `collisionGroups.ts`). Se a casca colidisse, ela nunca entraria no chão —
+   terra estática não cede — e a escavadeira só conseguiria raspar a superfície.
+   A concha continua colidindo com a terra solta (é o que faz ela segurar o
+   material), com as rochas e com o anel de terreno. Se a junta da concha romper,
+   a máscara volta ao normal para a concha não cair atravessando o chão.
+
+Escavar exige **comando ativo**: com as alavancas soltas a concha não come o chão
+parada (só com o peso apoiado), que era o que afundava a máquina sozinha.
 
 Taxa: crédito de escavação de `digRate` = 0,5 m³/s, com teto de dois passos (uma
 concha fora do chão não acumula crédito para despejar 1 m³ no primeiro toque).
+Na manobra medida na bancada a taxa média fica em 0,17 m³/s: quem limita é o
+movimento da máquina, não o teto.
+
+Forças e limites da escavadeira (mudaram na Etapa 2 para caber terra na concha):
+
+| Junta | Força do motor | Limite de ruptura |
+| --- | --- | --- |
+| Giro (torre) | 60 000 N·m | 400 000 N |
+| Lança | 90 000 N·m | 380 000 N |
+| Braço | 80 000 N·m | 320 000 N |
+| Caçamba | 45 000 N·m | 550 000 N |
+
+Motivo: uma concha cheia (0,4 m³ de solo) pesa ~700 kg a 6 m da torre (~50 kN·m);
+com as forças antigas (30/22/15 kN·m) a máquina não levantava a concha cheia e
+afundava escavando. O limite da caçamba é 1,5× o pico medido escavando carregado
+(367 kN) — terra muito além disso continua rompendo a junta, como o marco pede.
+Máquina com junta rompida **para de escavar**.
 
 ### Partículas (grãos)
 
@@ -505,7 +548,7 @@ Ver `docs/ROADMAP.md`.
 | Critério | Situação |
 | --- | --- |
 | `npm run build` sem erro de TypeScript | ✅ |
-| Verificações automáticas (`npm run check`) | ✅ 100 verificações: 23 física + 25 mundo + 30 interface + 22 terra (+ i18n) |
+| Verificações automáticas (`npm run check`) | ✅ 107 verificações: 23 física + 25 mundo + 30 interface + 29 terra (+ i18n) |
 | Caminhão assenta, anda, freia, esterça, bascula | ✅ (bancada de física) |
 | Escavadeira gira torre, lança, braço, caçamba | ✅ (bancada de física) |
 | Ignição consome combustível e cai a pressão | ✅ (bancada de física) |
@@ -515,12 +558,13 @@ Ver `docs/ROADMAP.md`.
 | Aviso de paisagem no celular | ✅ (código) / ⚠️ não testado em aparelho real |
 | Textos só em pt-BR e num arquivo | ✅ |
 | Sem TODO vazio nem stub sem explicação | ✅ (adiamentos em `docs/ROADMAP.md`) |
-| Terra: escavar só dentro da concha, taxa limitada | ✅ (bancada: 0,53 m³/s, 0 células fora) |
+| Terra: escavar só dentro do volume da concha, taxa limitada | ✅ (bancada: 0,53 m³/s, 0 células fora) |
 | Terra: grão/torrão viram voxel e voltam a ser partícula | ✅ (bancada: 1,5 s, conversões contadas) |
 | Terra: volume conservado em 2 % | ✅ (bancada: 0,0000 % em 300 passos) |
 | Terra: orçamento nunca ultrapassado, sem perda no mapa | ✅ (bancada: pique 600/600, perda 0) |
 | Terra: torrão quebra só acima do limite | ✅ (bancada: 0 quebras a 0,3 m/s, 3 a 6 m/s) |
 | Troca de máquina (`Tab`/botão) e debug no toque triplo | ✅ (código) / ⚠️ não testado em aparelho real |
+| Escavadeira de verdade escava, segura e despeja | ✅ (bancada: 1,26 m³, 34 grãos na concha, 0 juntas rompidas) |
 | Terra jogável a 60 Hz em celular | ⚠️ medida em Node; auto-tune reduz o orçamento |
 | README, SPEC, ROADMAP e TESTES | ✅ |
 

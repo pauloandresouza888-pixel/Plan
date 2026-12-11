@@ -60,9 +60,19 @@ export interface DigTool {
   center: THREE.Vector3;
   /** Meia-extensão da caixa interna (m). */
   half: THREE.Vector3;
+  /**
+   * "Mordida" dos dentes. `y` = metros que o volume de escavação avança para
+   * **baixo no mundo** (a gravidade, não o eixo da concha: com a concha
+   * inclinada, uma extensão no eixo local quase não desce); `z` = metros que
+   * avança na direção da boca (eixo local −z, onde ficam os dentes).
+   *
+   * Sem isso a concha não escava nada: o colisor da casca para na terra antes de
+   * o volume chegar numa célula, e as células ficam sempre acima do chão.
+   */
+  bite?: THREE.Vector3;
 }
 
-const NO_DIG_TOOLS: readonly DigTool[] = [];
+export const NO_DIG_TOOLS: readonly DigTool[] = [];
 
 export interface MachineSpawn {
   x: number;
