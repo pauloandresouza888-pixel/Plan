@@ -347,7 +347,7 @@ Ver `docs/ROADMAP.md`.
 | Critério | Situação |
 | --- | --- |
 | `npm run build` sem erro de TypeScript | ✅ |
-| Verificações automáticas (`npm run check`) | ✅ 76 verificações: 21 física + 25 mundo + 30 interface |
+| Verificações automáticas (`npm run check`) | ✅ 78 verificações: 23 física + 25 mundo + 30 interface |
 | Caminhão assenta, anda, freia, esterça, bascula | ✅ (bancada de física) |
 | Escavadeira gira torre, lança, braço, caçamba | ✅ (bancada de física) |
 | Ignição consome combustível e cai a pressão | ✅ (bancada de física) |

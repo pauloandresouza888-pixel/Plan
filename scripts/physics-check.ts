@@ -105,11 +105,33 @@ async function main(): Promise<void> {
       physics.step();
       truck.postStep(DT);
       excavator.postStep(DT);
+      // O caminho visual roda a cada quadro no jogo; aqui garantimos que ele não
+      // quebra nem produz transformação inválida fora do navegador.
+      truck.syncVisuals(DT);
+      excavator.syncVisuals(DT);
+    }
+  };
+
+  // Pontos usados pela câmera e pelo HUD todos os quadros.
+  const cameraChecks = (): void => {
+    const focus = new THREE.Vector3();
+    const cabinPos = new THREE.Vector3();
+    const cabinQuat = new THREE.Quaternion();
+    for (const machine of [truck, excavator]) {
+      machine.focusPoint(focus);
+      machine.cabinTransform(cabinPos, cabinQuat);
+      const label = machine.id === 'truck' ? 'caminhão' : 'escavadeira';
+      check(
+        `Ponto de foco e cabine finitos (${label})`,
+        [focus.x, focus.y, focus.z, cabinPos.x, cabinPos.y, cabinPos.z, cabinQuat.x, cabinQuat.w].every((v) => Number.isFinite(v)),
+        `foco=(${focus.x.toFixed(1)}, ${focus.y.toFixed(1)}, ${focus.z.toFixed(1)})`,
+      );
     }
   };
 
   console.log('\n=== ASSENTAMENTO ===');
   step(240);
+  cameraChecks();
   const chassisY = truck.chassisBody.translation().y;
   check('Caminhão assenta sem afundar', chassisY > 0.9 && chassisY < 1.2, `chassi y=${chassisY.toFixed(3)} m (esperado ~1,06)`);
   const chassisTilt = tiltOf(truck.chassisBody.rotation());

@@ -35,15 +35,17 @@ npm run build          # tsc --noEmit + vite build
 npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
 npm run check:world    # 25 verificações de terreno/rochas/céu/câmera
 npm run check:ui       # 30 verificações da interface/entrada em jsdom
-npm run check:physics  # 21 verificações de física em Node (simulação real)
-npm run check          # as quatro em sequência (76 verificações)
+npm run check:physics  # 23 verificações de física em Node (simulação real)
+npm run check          # as quatro em sequência (78 verificações)
 ```
 
-## 3. Bancada de física — 21 verificações ✅
+## 3. Bancada de física — 23 verificações ✅
 
 `scripts/physics-check.ts` monta o **mesmo** mundo do jogo (mesmas classes de
 máquina, motor, terreno e monitor de juntas), roda o simulador a 60 Hz e mede o
-comportamento. É simulação de verdade, não mock. Última execução:
+comportamento. É simulação de verdade, não mock. A cada passo também roda
+`syncVisuals()` e, no fim, `focusPoint()`/`cabinTransform()` — o mesmo caminho
+de código que o navegador usa a cada quadro. Última execução:
 
 ### Assentamento
 
@@ -89,6 +91,7 @@ comportamento. É simulação de verdade, não mock. Última execução:
 | --- | --- |
 | Esforço em uso normal abaixo do limite | ✅ maior razão esforço/limite = 22 % |
 | Impacto forte rompe alguma junta | ✅ queda de 8 m rompe 9 vínculos |
+| Ponto de foco e cabine finitos (caminhão e escavadeira) | ✅ foco do caminhão (0, 2,4, 0) m, da escavadeira (12, 3,0, 0) m |
 | Sem NaN nem explosão | ✅ chassi y = 0,66 m, tudo finito |
 
 Esforços medidos em repouso (última execução, em newtons):

@@ -142,8 +142,8 @@ mantém a porta aberta para rede/multiplayer mais adiante.
 Quatro bancadas rodam em Node, sem abrir o jogo:
 
 ```bash
-npm run check          # roda as quatro em sequência (76 verificações)
-npm run check:physics  # 21 verificações de física (simulação real a 60 Hz)
+npm run check          # roda as quatro em sequência (78 verificações)
+npm run check:physics  # 23 verificações de física (simulação real a 60 Hz)
 npm run check:world    # 25 verificações de terreno, rochas, céu e câmera
 npm run check:ui       # 30 verificações de interface/entrada/save (jsdom)
 npm run check:i18n     # 70 referências de texto conferidas contra pt-BR.ts
