@@ -361,9 +361,26 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('orientationchange', () => renderer.resize());
 }
 
+/**
+ * Registra o service worker que permite abrir o jogo como app (ícone na tela
+ * inicial) e jogar offline depois do primeiro carregamento. Só em produção: em
+ * desenvolvimento o Vite usa HMR e um cache atrapalharia.
+ */
+function registerServiceWorker(): void {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((error: unknown) => {
+      // Falhar aqui não quebra o jogo: ele só continua sem modo offline.
+      console.warn('[Obra Torta] service worker não registrado', error);
+    });
+  });
+}
+
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
+
+registerServiceWorker();
 
 bootstrap().catch((error: unknown) => {
   console.error('[Obra Torta] falha ao iniciar', error);

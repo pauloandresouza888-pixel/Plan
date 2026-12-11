@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Obra Torta">
+  <!-- Ícone próprio do jogo: concha de escavadeira tirando terra de um canteiro.
+       Formas geométricas simples, cores da paleta do jogo (src/render/palette.ts). -->
+  <rect width="512" height="512" rx="96" fill="#3f8ed6"/>
+  <circle cx="128" cy="96" r="46" fill="#ffe9a8" opacity="0.9"/>
+  <!-- terreno -->
+  <path d="M0 344h512v168H0z" fill="#7a5330"/>
+  <path d="M0 344h512v26H0z" fill="#8f6238"/>
+  <!-- monte de terra -->
+  <path d="M96 344c26-58 72-92 132-92s106 34 132 92z" fill="#b98a52"/>
+  <path d="M150 344c18-34 48-54 84-54s66 20 84 54z" fill="#a87c47"/>
+  <!-- buraco aberto na terra -->
+  <path d="M330 344c0-10 8-18 18-18h118c10 0 18 8 18 18s-8 18-18 18H348c-10 0-18-8-18-18z" fill="#4e3421"/>
+  <!-- concha da escavadeira -->
+  <g transform="rotate(-14 300 236)">
+    <path d="M196 150h176l30 96-30 40H196l-26-68z" fill="#f2a51d" stroke="#2c2f33" stroke-width="14" stroke-linejoin="round"/>
+    <path d="M212 168h150l18 58H204z" fill="#ffc53d"/>
+    <path d="M176 286h226l-16 34H192z" fill="#8e97a6" stroke="#2c2f33" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M202 320h34l-10 26h-34zM268 320h34l-8 26h-34zM334 320h34l-6 26h-34z" fill="#c9d2dd" stroke="#2c2f33" stroke-width="8" stroke-linejoin="round"/>
+  </g>
+</svg>

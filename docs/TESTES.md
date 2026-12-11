@@ -378,6 +378,19 @@ recomendação registrada é manter o preset baixa no celular.
 | 7 | Terra assenta e o buraco/monte permanecem depois de andar para longe | ⏳ |
 | 8 | 5 minutos escavando: sem travamento, telefone não esquenta além do normal | ⏳ |
 
+### 11.6 Checklist — instalar como app no iPhone (PWA)
+
+Instalado por Safari → Compartilhar → **Adicionar à Tela de Início** (ver README).
+
+| # | Item | Marca |
+| --- | --- | --- |
+| 1 | O ícone aparece na tela inicial com a arte da concha e o nome "Obra Torta" | ⏳ |
+| 2 | Abre pelo ícone em **tela cheia** (sem barra de endereço do Safari) | ⏳ |
+| 3 | Abre em paisagem e mostra o aviso de girar quando na vertical | ⏳ |
+| 4 | HUD não fica embaixo do notch/ilha (safe area) | ⏳ |
+| 5 | Depois de carregar uma vez, abre com o Wi-Fi desligado (modo offline) | ⏳ |
+| 6 | Fecha e reabre pelo ícone: volta a funcionar (sem tela branca) | ⏳ |
+
 ## 12. Itens "passou com problema" (ressalvas conhecidas)
 
 | Item | Ressalva | Situação |

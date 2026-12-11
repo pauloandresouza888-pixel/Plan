@@ -89,6 +89,43 @@ npm run preview   # serve dist/ em http://localhost:4173 para conferir
 - **Vercel:** *Add New Project*, *Framework preset* = Vite, e o resto é
   automático (`npm run build`, saída `dist`).
 
+## Rodar como app no iPhone (sem App Store)
+
+O jogo é um **PWA**: dá para instalar o ícone na tela inicial do iPhone e abrir em
+tela cheia, em paisagem, sem barra de endereço — e depois do primeiro
+carregamento ele abre sem internet. Não precisa de Mac, Xcode, conta de
+desenvolvedor nem App Store.
+
+1. **Servidor HTTPS.** Safari exige HTTPS para instalar. Use o link de preview
+   (ou qualquer hospedagem estática do `dist/`):
+
+   ```bash
+   npm install
+   npm run build
+   npm run preview -- --host 0.0.0.0 --port 4173
+   ```
+
+2. **No iPhone, abra o link no Safari** (não no Instagram/WhatsApp: o navegador
+   embutido deles não instala).
+3. Toque em **Compartilhar** (quadrado com seta) → **Adicionar à Tela de
+   Início** → **Adicionar**.
+4. Abra pelo ícone **Obra Torta**. Ele entra em tela cheia; gire o celular para
+   paisagem (em retrato aparece "Gire o celular para jogar").
+
+O que está no app: `manifest.webmanifest` (nome, ícones 180/192/512 e versão
+*maskable*, tela cheia, paisagem, cores), meta tags do iOS
+(`apple-mobile-web-app-*`, `apple-touch-icon`) e um service worker (`public/sw.js`)
+que guarda o jogo em cache para abrir offline. Os ícones são desenhados por
+código (`python3 scripts/make-icons.py`), sem imagem de terceiros.
+
+Limites honestos do PWA no iOS:
+
+- o iOS pode **encerrar** o app quando você troca de aplicativo (o jogo não salva
+  o canteiro, só as preferências: volta um canteiro novo);
+- não há áudio ainda (nada implementado), então não há o que comparar;
+- para app nativo de verdade (App Store/TestFlight) seria preciso Mac + Xcode +
+  conta Apple: fora do que este projeto entrega.
+
 ## Controles
 
 ### Teclado e mouse (desktop)
@@ -140,12 +177,15 @@ src/
   ui/        HUD, menu, painel de debug, tela de carregamento, aviso de paisagem
   save/      localStorage (qualidade, teclas, dinheiro inicial)
   i18n/      todo o texto do jogo (pt-BR)
+public/
+  manifest.webmanifest, sw.js, icon-*.png  app instalável (PWA) e ícones
 scripts/
   physics-check.ts   bancada de física em Node (simula o mundo de verdade)
   world-smoke.ts     terreno/colisor/rochas/céu/câmera sem WebGL
   ui-smoke.ts        teste de fumaça da interface em jsdom
   i18n-check.ts      confere se todo texto usado existe em pt-BR.ts
-  earth-check.ts     bancada da terra (9 testes obrigatórios da Etapa 2)
+  earth-check.ts     bancada da terra (9 testes obrigatórios da Etapa 2 + máquina real)
+  make-icons.py      desenha os ícones do app (Python puro, sem editor de imagem)
   dom-env.ts         ambiente de navegador mínimo para os testes de interface
 docs/
   SPEC.md    especificação completa
