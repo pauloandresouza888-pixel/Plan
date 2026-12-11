@@ -224,6 +224,83 @@ Cada ciclo roda `update` → `physics.step` → `postStep` → `soil.update` →
 - FPS de celular. As medições são em Node/x86.
 - Que os botões ficam bonitos: isso é olho no aparelho.
 
+## 6.2 Perguntas que a correção deixou em aberto (respondidas com medida)
+
+### 6.2.1 As três escalas do grão (e a contradição "grãos maiores")
+
+"Grão maior" quer dizer **mais volume por corpo**, não bola maior. Comparando o
+commit `5e56088` com o atual:
+
+| | antes (`5e56088`) | agora (`773ba96`) |
+| --- | --- | --- |
+| raio representado | 0,10–0,12 m (média 0,11) | 0,15–0,19 m (média 0,17) |
+| volume por grão (4/3πr³) | 0,0042–0,0072 m³ (média 0,0056) | 0,0141–0,0287 m³ (média 0,0206) |
+| corpos para 1 m³ | ~179 | ~49 |
+| diâmetro do **colisor** (2·0,72·r) | 14,4–17,3 cm | 21,6–27,4 cm |
+| diâmetro **desenhado** | 20,0–24,0 cm (r cheio) | 11,4–14,4 cm (0,38·r) |
+| desenho ÷ colisor | 1,39 (bola maior que o corpo) | 0,53 (bola menor que o corpo) |
+
+Os três números citados no relatório anterior **não são a mesma grandeza**:
+`0,15–0,19` é o raio representado em metros; `0,72` é a fração do raio usada no
+colisor esférico; `0,38` é a fração usada no desenho. Logo o desenho **não** é
+maior que o colisor: 0,38 < 0,72. Medido em Node, com grãos criados pelo
+`SoilParticles`:
+
+```
+r=0.15 m · volume=0.0141 m³ · colisor r=0.108 m · desenho r=0.057 m · massa=7.9 kg
+r=0.17 m · volume=0.0206 m³ · colisor r=0.122 m · desenho r=0.065 m · massa=11.5 kg
+r=0.19 m · volume=0.0287 m³ · colisor r=0.137 m · desenho r=0.072 m · massa=16.1 kg
+```
+
+Num gesto real de escavação: **0,469 m³** escavados, **25 grãos ativos com
+0,420 m³** (0,0168 m³ por grão, 60 grãos/m³). Antes, com 0,0056 m³ por grão, o
+mesmo volume exigiria ~75 corpos.
+
+**O que essa troca custa:** o desenho menor que o colisor deixa vãos entre as
+bolas (a pilha parece mais solta do que é) e o volume fica "escondido" no
+colisor. Se o resultado visual no aparelho parecer pó, o ajuste é **só** o
+`grainVisualScale` (0,38 → 0,55–0,65), sem tocar em massa, volume ou orçamento.
+
+### 6.2.2 `shoveGrains` e `slideOut`: atalho, não criação de terra
+
+- **Não cria nem converte nada.** `shoveGrains` percorre os grãos existentes e,
+  para os que estão a até `half + 0,25 m` do volume da concha, aplica
+  `applyImpulse` na direção `(p − centro da concha)` normalizada, com viés de
+  +0,25 m para cima e magnitude `massa · min(0,9; 26·dt)` (≈0,43 m/s por quadro a
+  60 Hz). `slideOut` faz o mesmo na direção da boca (+z local) quando o comando é
+  despejar. Nenhum dos dois mexe em voxels nem no volume conservado.
+- **É física real de corpos rígidos com decisão roteirizada.** O impulso entra no
+  solver; o que é script é *quem* recebe e *quanto*. Ou seja: é atalho na
+  modelagem do material, não teleporte de corpo.
+- **O que substitui:** o escoamento de terra solta que um granulados real tem e
+  uma pilha de esferas rígidas não tem. Medido no diagnóstico: com os colisores
+  da concha **ligados** ela parava em 0,31 m; desligados (só diagnóstico) subia
+  até 4,78 m — era a terra espremida entre a casca e o chão, travando por atrito.
+  O atalho faz o papel desse escoamento. Ele não substitui o corte (a resistência
+  do solo intacto continua vindo do colisor de voxels) nem o motor.
+
+### 6.2.3 A expansão fixa para baixo (`biteDown`): removida
+
+Removida em `7614d0c`, não justificada como exceção:
+
+- `src/config/terra.ts` perdeu `bucketBiteDown: 0,38` e
+  `bucketBiteForward: 0,15`; `src/machines/machine.ts` perdeu `DigTool.bite`;
+- o bloco de amostragem em `src/world/soil.ts`
+  (`for (let s = 0; s <= 2; ...) { const t = (biteDown * s) / 2; ... }`), que
+  esticava o volume de corte 0,38 m **para baixo no eixo do mundo**, saiu
+  inteiro;
+- no lugar entrou `sweepCut(a, b, cutRadius)`: as células são testadas contra a
+  **trajetória dos dentes entre dois passos**, na pose real da concha, com faixa
+  de 0,24 m. Concha parada não corta: medido `0,000 m³` com as alavancas soltas
+  por 1 s (`check:earth`), e o gesto real tira 0,203 m³ (`check:operacao` §4).
+
+### 6.2.4 Válvula de retenção e válvula de alívio como decisão de projeto
+
+| Decisão | Alternativa realista tentada | Por que não | O que ficou | Custo assumido |
+| --- | --- | --- | --- | --- |
+| **Retenção**: alavanca no centro bloqueia o curso em ±0,06 rad do ângulo em que foi solta | Servo de posição no motor (`configureMotorPosition`) e motor de velocidade com alvo 0 e força alta | Medido: o motor de velocidade não segurava o braço (`arm:+1` e `arm:-1` davam o mesmo movimento), e o servo de posição oscilou ±0,7 m e voltava puxando para a pose antiga | `setLimits(ângulo − 0,06, ângulo + 0,06)` quando a alavanca está no centro e limites de projeto quando há comando | É **cinemático**, não hidráulico: não escorrega devagar sob carga, não alivia pressão e "trava" de forma mais seca que um cilindro real. Medido: com a alavanca solta a concha assenta 0,31 m e fica parada (antes caía 1,39 m em 1 s) |
+| **Alívio**: junta parada e **sem choque** (|Δv| < 2 m/s no passo) não acumula dano | Modelar a válvula de alívio de verdade (limitar a pressão/torque do cilindro) | O esforço que rompia vinha do contato/batente, não do motor: limitar o motor não mudaria o pico medido de 1,97 MN no pino da caçamba (limite 550 kN) | Isenção de **dano** para junta travada, com guarda de choque | Não é limitador de força: o esforço continua sendo calculado e exibido; o que muda é não virar ruptura. Impacto de verdade continua rompendo (queda e dano severo controlado passam em `check:physics`) |
+
 ## 7. Build e entrega ✅
 
 | Verificação | Resultado |

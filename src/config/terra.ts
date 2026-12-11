@@ -78,9 +78,15 @@ export interface SoilConfig {
   readonly grainColliderScale: number;
   readonly clodColliderScale: number;
   /**
-   * Fração do raio **físico** usada no desenho do grão/torrão. O corpo continua
-   * representando o mesmo volume (massa e conservação intactas); só a bola
-   * desenhada é menor, para a terra parecer terra e não um saco de bolas.
+   * Fração do raio **representado** usada no desenho do grão/torrão. O corpo
+   * continua representando o mesmo volume (massa e conservação intactas); só a
+   * bola desenhada é menor que o volume que carrega.
+   *
+   * Atenção às três escalas, que NÃO são a mesma coisa (medido em Node):
+   * r representado 0,15–0,19 m · colisor 0,72·r = 0,108–0,137 m ·
+   * desenho 0,38·r = 0,057–0,072 m. Ou seja, o desenho é **menor** que o
+   * colisor (0,38 < 0,72), não maior. Consequência: o monte físico é mais
+   * denso do que aparenta e há vãos entre as bolas desenhadas.
    */
   readonly grainVisualScale: number;
   readonly clodVisualScale: number;
@@ -161,9 +167,9 @@ export const SOIL_CONFIG: SoilConfig = {
   grainColliderScale: 0.72,
   clodColliderScale: 0.8,
   /**
-   * Fração do raio físico usada no desenho do grão. 0,55 deixa a terra fina
-   * dominante (grão desenhado de ~4 cm de raio) sem mudar massa, volume nem
-   * número de corpos.
+   * Fração do raio representado usada no desenho do grão: 0,38 desenha uma bola
+   * de 5,7–7,2 cm de raio (11–14 cm de diâmetro) a partir de um colisor de
+   * 10,8–13,7 cm de raio, sem mudar massa, volume nem número de corpos.
    */
   grainVisualScale: 0.38,
   /** Fração do raio usada no desenho das esferas do torrão. */
