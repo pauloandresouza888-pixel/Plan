@@ -247,19 +247,19 @@ maior que o colisor: 0,38 < 0,72. Medido em Node, com grãos criados pelo
 `SoilParticles`:
 
 ```
-r=0.15 m · volume=0.0141 m³ · colisor r=0.108 m · desenho r=0.057 m · massa=7.9 kg
-r=0.17 m · volume=0.0206 m³ · colisor r=0.122 m · desenho r=0.065 m · massa=11.5 kg
-r=0.19 m · volume=0.0287 m³ · colisor r=0.137 m · desenho r=0.072 m · massa=16.1 kg
+```
+r=0,15 m de config → corpo r=0,108 m · colisor r=0,108 m · desenho r=0,108 m · massa 9,5 kg
+r=0,17 m de config → corpo r=0,122 m · colisor r=0,122 m · desenho r=0,122 m · massa 13,8 kg
+r=0,19 m de config → corpo r=0,136 m · colisor r=0,136 m · desenho r=0,136 m · massa 19,3 kg
+densidade efetiva medida: 1.800 kg/m³ (antes: 560 kg/m³)
 ```
 
-Num gesto real de escavação: **0,469 m³** escavados, **25 grãos ativos com
-0,420 m³** (0,0168 m³ por grão, 60 grãos/m³). Antes, com 0,0056 m³ por grão, o
-mesmo volume exigiria ~75 corpos.
-
-**O que essa troca custa:** o desenho menor que o colisor deixa vãos entre as
-bolas (a pilha parece mais solta do que é) e o volume fica "escondido" no
-colisor. Se o resultado visual no aparelho parecer pó, o ajuste é **só** o
-`grainVisualScale` (0,38 → 0,55–0,65), sem tocar em massa, volume ou orçamento.
+**Correção da Etapa 2 (rodada seguinte):** o desenho passou a ser **igual ao
+colisor** e o volume/massa passaram a sair do **raio físico** (config × 0,72).
+Antes o corpo ocupava 37 % do volume que declarava, ou seja, cada grão
+"carregava" 8× o próprio corpo — a concha aceitava 1,6 m³ num caixote de 0,6 m³
+e o material se comprimia como bloco. As medições desta seção (desenho 0,057 m,
+densidade efetiva 560 kg/m³) ficam registradas como **antes**.
 
 ### 6.2.2 `shoveGrains` e `slideOut`: atalho, não criação de terra
 

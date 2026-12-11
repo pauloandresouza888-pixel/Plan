@@ -1,0 +1,494 @@
+/**
+ * Bancada de terra (Partes 3 e 4 da correção da Etapa 2).
+ *
+ * Mede comportamento do material, não aparência:
+ *
+ *  (a) monte despejado de altura fixa — raio, altura, ângulo de repouso;
+ *  (b) concha cheia aberta sobre o monte — % que sai sozinho e em quanto tempo;
+ *  (c) ciclos de corte — tamanho máximo dos torrões formados;
+ *  (d) grão solto caindo no solo — número de quiques e altura do primeiro.
+ *
+ * Extras: escala do grão (desenho × colisor × densidade efetiva), volume
+ * conservado e NaN.
+ *
+ * Rótulos: (a) e (d) são **bancada** (só terra + física). (b) e (c) são **jogo
+ * completo** (escavadeira, terreno e entrada reais, sem renderização).
+ *
+ * Rodar: npm run bench:terra          (texto)
+ *        npm run bench:terra -- --json (JSON para comparar antes/depois)
+ */
+import * as THREE from 'three';
+import { Physics } from '../src/physics/physics';
+import { Terrain } from '../src/world/terrain';
+import { SoilSystem } from '../src/world/soil';
+import { Excavator } from '../src/machines/excavator';
+import { DieselEngine } from '../src/machines/dieselEngine';
+import { createMachineState } from '../src/core/gameState';
+import { EventBus } from '../src/core/events';
+import { NEUTRAL_CONTROLS, type MachineControls } from '../src/machines/machine';
+import { resolveQuality } from '../src/core/device';
+import { DEFAULT_SEED, Rng } from '../src/core/rng';
+import { SOIL_CONFIG } from '../src/config/terra';
+
+const DT = 1 / 60;
+
+// Comparação controlada: bancada roda com a densidade do args (padrão = config).
+const densityOverride = process.env.TERRA_DENSIDADE ? Number(process.env.TERRA_DENSIDADE) : null;
+if (densityOverride && Number.isFinite(densityOverride)) {
+  Object.assign(SOIL_CONFIG, { grainDensity: densityOverride });
+}
+const quality = resolveQuality('low', true);
+const focus = new THREE.Vector3(0, 1, 0);
+const json = process.argv.includes('--json');
+const out: Record<string, unknown> = {};
+
+function say(line: string): void {
+  if (!json) console.log(line);
+}
+
+function sphereVolume(r: number): number {
+  return (4 / 3) * Math.PI * r ** 3;
+}
+
+function diameterOf(volume: number): number {
+  return 2 * Math.cbrt((3 * volume) / (4 * Math.PI));
+}
+
+interface World {
+  physics: Physics;
+  terrain: Terrain;
+  soil: SoilSystem;
+  excavator?: Excavator;
+  step: (frames: number, controls?: Partial<MachineControls>) => void;
+  dispose: () => void;
+}
+
+async function makeWorld(seed: number, withExcavator: boolean): Promise<World> {
+  const physics = new Physics();
+  await physics.init();
+  const scene = new THREE.Scene();
+  const terrain = new Terrain({ seed: DEFAULT_SEED, size: 64, cells: quality.terrainCells });
+  terrain.buildMesh(scene, SOIL_CONFIG.areaSize / 2);
+  terrain.buildCollider(physics, SOIL_CONFIG.areaSize / 2);
+  const soil = new SoilSystem(scene, physics, terrain, quality, new Rng(seed));
+  let excavator: Excavator | undefined;
+  if (withExcavator) {
+    const state = createMachineState('excavator');
+    excavator = new Excavator(
+      physics,
+      new EventBus(),
+      state,
+      new DieselEngine(state.engine, 120),
+      scene,
+      terrain,
+      { x: 7.5, z: -5.5, yaw: 0 },
+    );
+    excavator.engine.toggleIgnition();
+  }
+  soil.build();
+
+  const step = (frames: number, controls: Partial<MachineControls> = {}): void => {
+    for (let i = 0; i < frames; i++) {
+      if (excavator) excavator.update(DT, { ...NEUTRAL_CONTROLS, ...controls });
+      physics.step();
+      if (excavator) excavator.postStep(DT);
+      soil.update(DT, focus, excavator ? excavator.digTools : []);
+      if (excavator) excavator.syncVisuals(DT);
+    }
+  };
+  return { physics, terrain, soil, excavator, step, dispose: () => (soil.dispose(), excavator?.dispose()) };
+}
+
+/** Despeja um volume de grãos de uma altura fixa sobre um ponto. */
+function pour(world: World, volume: number, x: number, z: number, height: number, seed: number): { created: number; volume: number } {
+  const particles = world.soil.particles;
+  const rng = new Rng(seed);
+  let left = volume;
+  let created = 0;
+  const start = volume;
+  for (let guard = 0; guard < 4000 && left > 0.004; guard++) {
+    const r = SOIL_CONFIG.grainRadiusMin + rng.next() * (SOIL_CONFIG.grainRadiusMax - SOIL_CONFIG.grainRadiusMin);
+    // volume do corpo = esfera do raio físico (desenho = colisor = volume)
+    const v = sphereVolume(r * SOIL_CONFIG.grainVisualScale);
+    if (v > left) break;
+    const ground = world.terrain.heightAt(x, z);
+    if (particles.spawnGrain(x + (rng.next() - 0.5) * 0.6, ground + height + rng.next() * 0.3, z + (rng.next() - 0.5) * 0.6, 0, -0.5, 0, r)) {
+      created++;
+      left -= v;
+    }
+  }
+  return { created, volume: start - left };
+}
+
+/**
+ * Espessura de terra acima do terreno natural, medida na superfície escavável.
+ * A referência é capturada **antes** do despejo: o chão já tem uma lâmina de
+ * voxels com altura quantizada, e sem descontar isso todo o canteiro vira "monte".
+ */
+function thicknessMap(world: World, x: number, z: number, maxRing: number): Map<string, number> {
+  const map = new Map<string, number>();
+  for (let ring = 0; ring <= maxRing; ring += 0.1) {
+    for (let a = 0; a < 24; a++) {
+      const ang = (a / 24) * Math.PI * 2;
+      const px = x + Math.cos(ang) * ring;
+      const pz = z + Math.sin(ang) * ring;
+      map.set(`${px.toFixed(3)},${pz.toFixed(3)}`, world.soil.surfaceHeight(px, pz) - world.terrain.heightAt(px, pz));
+    }
+  }
+  return map;
+}
+
+/** Forma do monte: raio, altura e ângulo de repouso do material despejado. */
+function pileShape(base: Map<string, number>, after: Map<string, number>): { radius: number; height: number; angle: number; samples: number } {
+  let radius = 0;
+  let height = 0;
+  let samples = 0;
+  const bins = new Map<number, number>();
+  for (const [key, h] of after) {
+    const d = Number(key.split(',')[0]);
+    const ring = Math.hypot(d, Number(key.split(',')[1]));
+    const thick = h - (base.get(key) ?? 0);
+    if (!Number.isFinite(thick) || thick <= 0.05) continue;
+    samples++;
+    radius = Math.max(radius, ring);
+    height = Math.max(height, thick);
+    const bin = Math.round(ring / 0.1) * 0.1;
+    bins.set(bin, Math.max(bins.get(bin) ?? 0, thick));
+  }
+  const pts = [...bins.entries()].filter(([d]) => d >= radius * 0.2 && d <= radius * 0.9).sort((a, b) => a[0] - b[0]);
+  let slope = 0;
+  if (pts.length >= 3) {
+    const n = pts.length;
+    const sx = pts.reduce((s, p) => s + p[0], 0);
+    const sy = pts.reduce((s, p) => s + p[1], 0);
+    const sxx = pts.reduce((s, p) => s + p[0] * p[0], 0);
+    const sxy = pts.reduce((s, p) => s + p[0] * p[1], 0);
+    const den = n * sxx - sx * sx;
+    slope = den === 0 ? 0 : (n * sxy - sx * sy) / den;
+  }
+  // monte: a espessura cai com o raio (inclinação negativa) — o ângulo é o módulo
+  return { radius, height, angle: (Math.atan(Math.abs(slope)) * 180) / Math.PI, samples };
+}
+
+/** Identifica os grãos dentro do volume interno da concha. */
+function grainsInBucket(ex: Excavator, soil: SoilSystem): Set<unknown> {
+  const found = new Set<unknown>();
+  const tool = ex.bucketBox;
+  if (!tool) return found;
+  const body = ex.bucketBody;
+  const t = body.translation();
+  const r = body.rotation();
+  const inv = new THREE.Quaternion(r.x, r.y, r.z, r.w).invert();
+  const p = new THREE.Vector3();
+  for (let i = 0; i < soil.particles.grainCount; i++) {
+    const grain = soil.particles.grainBodyAt(i);
+    if (!grain) continue;
+    const g = grain.translation();
+    p.set(g.x - t.x, g.y - t.y, g.z - t.z).applyQuaternion(inv);
+    if (
+      Math.abs(p.x - tool.center.x) <= tool.half.x + 0.06 &&
+      Math.abs(p.y - tool.center.y) <= tool.half.y + 0.06 &&
+      Math.abs(p.z - tool.center.z) <= tool.half.z + 0.06
+    ) {
+      found.add(grain);
+    }
+  }
+  return found;
+}
+
+/** Quantos dos grãos marcados continuam dentro da concha. */
+function stillInside(ex: Excavator, soil: SoilSystem, marked: Set<unknown>): number {
+  const now = grainsInBucket(ex, soil);
+  let count = 0;
+  for (const body of marked) if (now.has(body)) count++;
+  return count;
+}
+
+// --------------------------------------------------------------- escala do grão
+{
+  const world = await makeWorld(11, false);
+  const particles = world.soil.particles;
+  const rows: Array<Record<string, number>> = [];
+  const mid = (SOIL_CONFIG.grainRadiusMin + SOIL_CONFIG.grainRadiusMax) / 2;
+  for (const r of [SOIL_CONFIG.grainRadiusMin, mid, SOIL_CONFIG.grainRadiusMax]) {
+    const before = particles.grainCount;
+    particles.spawnGrain(0, 30 + r, 30, 0, 0, 0, r);
+    const body = particles.grainBodyAt(before);
+    const colliderR = body?.collider(0)?.radius() ?? Number.NaN;
+    const drawnR = r * SOIL_CONFIG.grainVisualScale;
+    const mass = body?.mass() ?? 0;
+    const volumeCorpo = mass / SOIL_CONFIG.grainDensity;
+    rows.push({
+      raio: Number(r.toFixed(3)),
+      raioFisico: Number(drawnR.toFixed(4)),
+      colisor: Number(colliderR.toFixed(4)),
+      desenho: Number(drawnR.toFixed(4)),
+      diferenca: Number(Math.abs(colliderR - drawnR).toFixed(5)),
+      volumeCorpo: Number(volumeCorpo.toFixed(4)),
+      massa: Number(mass.toFixed(2)),
+      densidadeEfetiva: Number((mass / volumeCorpo).toFixed(0)),
+    });
+  }
+  out.grao = rows;
+  say('\n=== ESCALA E DENSIDADE DO GRÃO (bancada) ===');
+  for (const row of rows) {
+    say(
+      `  r config ${row.raio} m -> corpo r=${row.raioFisico} m · colisor r=${row.colisor} · desenho r=${row.desenho} · |diferença|=${row.diferenca} m · ` +
+        `volume ${row.volumeCorpo} m³ · massa ${row.massa} kg · densidade efetiva ${row.densidadeEfetiva} kg/m³`,
+    );
+  }
+  world.dispose();
+}
+
+// ------------------------------------------------------------------- (a) monte
+{
+  const world = await makeWorld(21, false);
+  world.step(30);
+  const v0 = world.soil.volume();
+  const base = thicknessMap(world, 0, 0, 2.6);
+  const poured = pour(world, 2.0, 0, 0, 2.0, 777);
+  world.step(600);
+  const shape = pileShape(base, thicknessMap(world, 0, 0, 2.6));
+  const v1 = world.soil.volume();
+  const err = Math.abs(v1.total - v0.total - poured.volume);
+  out.monte = { ...shape, graos: poured.created, volume: poured.volume, erroVolume: err, erroRelativo: err / poured.volume };
+  say('\n=== (a) MONTE DESPEJADO DE 2,0 m — bancada ===');
+  say(
+    `  ${poured.created} grãos (${poured.volume.toFixed(3)} m³) · monte: raio ${shape.radius.toFixed(2)} m · altura ${shape.height.toFixed(2)} m · ângulo de repouso ${shape.angle.toFixed(0)}° · ${shape.samples} amostras`,
+  );
+  say(`  volume ${v0.total.toFixed(4)} -> ${v1.total.toFixed(4)} m³ · erro ${((err / poured.volume) * 100).toFixed(3)} % do despejado`);
+  world.dispose();
+}
+
+// ------------------------------------------------------------------- (d) quique
+{
+  const world = await makeWorld(31, false);
+  world.step(30);
+  const ground = world.soil.surfaceHeight(0, 0);
+  const particles = world.soil.particles;
+  const first = particles.grainCount;
+  particles.spawnGrain(0, ground + 1.2, 0, 0, 0, 0, 0.17);
+  const grain = particles.grainBodyAt(first);
+  const ys: number[] = [];
+  let diedAt = -1;
+  for (let f = 0; f < 240; f++) {
+    world.step(1);
+    if (!grain || grain.isValid() === false) {
+      diedAt = f;
+      break;
+    }
+    ys.push(grain.translation().y);
+  }
+  let firstHit = -1;
+  for (let i = 0; i < ys.length; i++) {
+    if (ys[i] <= ground + 0.24) {
+      firstHit = i;
+      break;
+    }
+  }
+  let bounces = 0;
+  let firstBounce = 0;
+  let maxRise = 0;
+  if (firstHit >= 0) {
+    let falling = true;
+    for (let i = firstHit + 1; i < ys.length; i++) {
+      const rising = ys[i] > ys[i - 1] + 5e-4;
+      if (falling && rising) {
+        // só conta quique visível: subir 2 cm ou mais depois do primeiro toque
+        let peak = ys[i];
+        for (let j = i; j < ys.length && ys[j] >= ys[j - 1] - 5e-4; j++) peak = Math.max(peak, ys[j]);
+        if (peak - ys[i] < 0.0 || peak < (ys[firstHit] ?? 0) + 0.02) { falling = false; continue; }
+        bounces++;
+        if (bounces === 1) {
+          let peak = ys[i];
+          for (let j = i; j < ys.length && ys[j] >= ys[j - 1] - 5e-4; j++) peak = Math.max(peak, ys[j]);
+          firstBounce = Math.max(0, peak - ground);
+        }
+        falling = false;
+      } else if (!falling && ys[i] < ys[i - 1] - 5e-4) {
+        falling = true;
+      }
+    }
+  }
+  if (firstHit >= 0) {
+    let low = ys[firstHit];
+    for (let i = firstHit; i < ys.length; i++) {
+      low = Math.min(low, ys[i]);
+      maxRise = Math.max(maxRise, ys[i] - low);
+    }
+  }
+  out.quique = { quiques: bounces, alturaPrimeiro: firstBounce, maiorSubida: maxRise, tocouEm: firstHit / 60, virouVoxelEm: diedAt / 60 };
+  say('\n=== (d) GRÃO CAINDO DE 1,2 m — bancada ===');
+  say(
+    `  tocou o chão em ${firstHit < 0 ? '—' : (firstHit / 60).toFixed(3) + ' s'} · ${bounces} quique(s) · maior subida depois do toque ${(maxRise * 100).toFixed(1)} cm · virou voxel em ${diedAt < 0 ? '> 4 s' : (diedAt / 60).toFixed(2) + ' s'}`,
+  );
+  world.dispose();
+}
+
+// ----------------------------------------------------- (b) e (c) jogo completo
+interface MachineRun {
+  cheios: number;
+  restantes: number;
+  metade: number;
+  vazio: number;
+  inclinacao0: number;
+  inclinacao1: number;
+  alturaConcha: number;
+  esforco: number;
+  ciclos: number;
+  maiorTorrao: number;
+  amostras: number;
+  rompidas: number;
+  nan: boolean;
+  volume: { total: number; voxels: number; grains: number; clods: number };
+}
+
+const median = (xs: number[]): number => {
+  const s2 = [...xs].sort((a, b) => a - b);
+  return s2.length === 0 ? 0 : s2[Math.floor(s2.length / 2)];
+};
+
+async function machineRun(seed: number): Promise<MachineRun> {
+  const world = await makeWorld(seed, true);
+  const ex = world.excavator!;
+  // Inclinação do assoalho da concha em relação ao chão (0° = nível).
+  const tiltOf = (): number => {
+    const r = ex.bucketBody.rotation();
+    const n = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w));
+    return (Math.acos(Math.max(-1, Math.min(1, n.y))) * 180) / Math.PI;
+  };
+  world.step(120);
+
+  // (b) escava de boca para cima (fechada): a terra fica retida no fundo.
+  world.step(120, { bucket: -1 });
+  for (let i = 0; i < 400; i++) {
+    world.step(1, { boom: -1 });
+    const teeth = ex.edgePoints();
+    const ty = teeth.reduce((s2, p) => s2 + p.y, 0) / Math.max(1, teeth.length);
+    const b = ex.bucketBody.translation();
+    if (ty < world.soil.surfaceHeight(b.x, b.z)) break;
+  }
+  world.step(60, { arm: -1 });
+  world.step(70, { arm: 1 });
+  world.step(60, { bucket: -1 });
+  const yAntesLevantar = ex.bucketBody.translation().y;
+  world.step(220, { boom: 1 }); // levanta até longe do chão
+  world.step(90, { slew: 1 });
+  const tAgora = ex.bucketBody.translation();
+  say(
+    `  [diag] concha y ${yAntesLevantar.toFixed(2)} -> ${tAgora.y.toFixed(2)} · chão ali ${world.soil.surfaceHeight(tAgora.x, tAgora.z).toFixed(2)} · dentes y ${ex.edgePoints().map((p) => p.y.toFixed(2)).join('/')}`,
+  );
+
+  const inclinacao0 = tiltOf();
+  const marked = grainsInBucket(ex, world.soil);
+  const cheios = marked.size;
+  let metade = -1;
+  let vazio = -1;
+  let esforco = 0;
+  for (let f = 0; f < 300; f++) {
+    world.step(1, { bucket: 1 });
+    esforco = Math.max(esforco, ex.maxEffortRatio);
+    const inside = stillInside(ex, world.soil, marked);
+    if (metade < 0 && cheios > 0 && inside <= Math.floor(cheios / 2)) metade = f;
+    if (vazio < 0 && inside === 0) vazio = f;
+  }
+  const restantes = stillInside(ex, world.soil, marked);
+  const inclinacao1 = tiltOf();
+  const alturaConcha = ex.bucketBody.translation().y;
+
+  // (c) cinco ciclos de corte, amostrando torrões enquanto existem.
+  let maiorTorrao = 0;
+  let amostras = 0;
+  let ciclos = 0;
+  for (let cycle = 0; cycle < 5; cycle++) {
+    const dugBefore = world.soil.stats.dugVolume;
+    world.step(90, { boom: -1 });
+    world.step(75, { bucket: -1 });
+    for (let f = 0; f < 90; f++) {
+      world.step(1);
+      esforco = Math.max(esforco, ex.maxEffortRatio);
+      for (const v of world.soil.particles.clodVolumes()) {
+        maiorTorrao = Math.max(maiorTorrao, v);
+        amostras++;
+      }
+    }
+    world.step(45, { arm: 1 });
+    world.step(45, { boom: 1 });
+    if (world.soil.stats.dugVolume > dugBefore + 1e-4) ciclos++;
+  }
+
+  const v = world.soil.volume();
+  const nan = [v.total, v.voxels, v.grains, v.clods, v.inTransit].some((x) => !Number.isFinite(x));
+  const run: MachineRun = {
+    cheios,
+    restantes,
+    metade,
+    vazio,
+    inclinacao0,
+    inclinacao1,
+    alturaConcha,
+    esforco,
+    ciclos,
+    maiorTorrao,
+    amostras,
+    rompidas: ex.brokenCount,
+    nan,
+    volume: { total: v.total, voxels: v.voxels, grains: v.grains, clods: v.clods },
+  };
+  world.dispose();
+  return run;
+}
+
+{
+  const runs: MachineRun[] = [];
+  for (const seed of [41, 43, 47]) runs.push(await machineRun(seed));
+  const pct = (r: MachineRun): number => (r.cheios > 0 ? ((r.cheios - r.restantes) / r.cheios) * 100 : 0);
+  out.despejo = runs.map((r) => ({
+    cheios: r.cheios,
+    restantes: r.restantes,
+    saiu: pct(r),
+    metadeSeg: r.metade < 0 ? null : r.metade / 60,
+    vazioSeg: r.vazio < 0 ? null : r.vazio / 60,
+    inclinacao0: r.inclinacao0,
+    inclinacao1: r.inclinacao1,
+    alturaConcha: r.alturaConcha,
+    esforco: r.esforco,
+    rompidas: r.rompidas,
+  }));
+  say('\n=== (b) CONCHA CHEIA ABERTA SOBRE O MONTE — jogo completo (3 rodadas) ===');
+  for (const r of runs) {
+    say(
+      `  ${r.cheios} grãos na concha · ${r.restantes} ficaram após 5 s aberta · ${pct(r).toFixed(0)} % saiu` +
+        ` · metade em ${r.metade < 0 ? '—' : (r.metade / 60).toFixed(2) + ' s'}` +
+        ` · concha de ${r.inclinacao0.toFixed(0)}° para ${r.inclinacao1.toFixed(0)}°` +
+        ` · a ${r.alturaConcha.toFixed(2)} m do chão · esforço máx ${(r.esforco * 100).toFixed(0)} % · juntas rompidas ${r.rompidas}`,
+    );
+  }
+  say(
+    `  mediana: ${median(runs.map((r) => r.cheios))} grãos · ${median(runs.map(pct)).toFixed(0)} % saiu · esforço máx ${(median(runs.map((r) => r.esforco)) * 100).toFixed(0)} %`,
+  );
+
+  out.torroes = runs.map((r) => ({
+    ciclosComCorte: r.ciclos,
+    maiorVolume: r.maiorTorrao,
+    diametroMaior: diameterOf(r.maiorTorrao),
+    amostras: r.amostras,
+    esforco: r.esforco,
+    rompidas: r.rompidas,
+  }));
+  say('\n=== (c) CICLOS DE CORTE — TORRÕES — jogo completo (3 rodadas) ===');
+  for (const r of runs) {
+    say(
+      `  ${r.ciclos}/5 ciclos cortaram · maior torrão ${r.maiorTorrao.toFixed(4)} m³ (diâmetro equivalente ${(diameterOf(r.maiorTorrao) * 100).toFixed(1)} cm)` +
+        ` · ${r.amostras} amostras · esforço máx ${(r.esforco * 100).toFixed(0)} % · juntas rompidas ${r.rompidas}`,
+    );
+  }
+  const worst = runs.reduce((a, b) => (a.volume.total > b.volume.total ? a : b));
+  out.volume = worst.volume;
+  out.nan = runs.some((r) => r.nan);
+  say(
+    `  volume final ${worst.volume.total.toFixed(4)} m³ (voxels ${worst.volume.voxels.toFixed(2)} · grãos ${worst.volume.grains.toFixed(3)} · torrões ${worst.volume.clods.toFixed(3)}) · NaN: ${out.nan ? 'SIM' : 'não'}`,
+  );
+}
+
+if (json) console.log(JSON.stringify(out, null, 2));

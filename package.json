@@ -13,7 +13,8 @@
     "check": "npm run check:i18n && npm run check:world && npm run check:ui && npm run check:physics && npm run check:earth && npm run check:operacao",
     "check:world": "rolldown scripts/world-smoke.ts --format esm --platform node -o .tmp/world-smoke.mjs && node .tmp/world-smoke.mjs",
     "check:earth": "rolldown scripts/earth-check.ts --format esm --platform node -o .tmp/earth-check.mjs && node .tmp/earth-check.mjs",
-    "check:operacao": "rolldown scripts/operacao-check.ts --format esm --platform node --external jsdom -o .tmp/operacao-check.mjs && node .tmp/operacao-check.mjs"
+    "check:operacao": "rolldown scripts/operacao-check.ts --format esm --platform node --external jsdom -o .tmp/operacao-check.mjs && node .tmp/operacao-check.mjs",
+    "bench:terra": "rolldown scripts/terra-bancada.ts --format esm --platform node -o .tmp/terra-bancada.mjs && node .tmp/terra-bancada.mjs"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

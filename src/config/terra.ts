@@ -67,26 +67,21 @@ export interface SoilConfig {
   readonly grainRadiusMin: number;
   readonly grainRadiusMax: number;
   /**
-   * Fração do raio usada no colisor esférico do grão.
+   * Fração do raio de configuração que vira **raio físico** do grão.
    *
-   * Cada grão representa um volume de terra (esfera de raio cheio), mas o
-   * colisor é menor. Sem isso o conjunto tenta empacotar a 100% — esferas só
-   * empacotam a ~64% — e as partículas ficam em interpenetração permanente: o
-   * solver gasta o quadro inteiro empurrando-as e a pilha treme. Com 0,72 o
-   * empacotamento fica em ~37% e a terra assenta como areia de verdade.
+   * `grainRadiusMin/Max` são o tamanho de referência (0,15–0,19 m). O corpo de
+   * verdade tem `fator × raio` — 0,108–0,137 m — e é esse mesmo número que
+   * define desenho, colisor, volume e massa. Não existe mais "volume
+   * representado" maior que o corpo: era isso que fazia a concha aceitar 1,6 m³
+   * de terra num caixote de 0,6 m³ e a terra se comprimir como bloco.
    */
   readonly grainColliderScale: number;
   readonly clodColliderScale: number;
   /**
-   * Fração do raio **representado** usada no desenho do grão/torrão. O corpo
-   * continua representando o mesmo volume (massa e conservação intactas); só a
-   * bola desenhada é menor que o volume que carrega.
-   *
-   * Atenção às três escalas, que NÃO são a mesma coisa (medido em Node):
-   * r representado 0,15–0,19 m · colisor 0,72·r = 0,108–0,137 m ·
-   * desenho 0,38·r = 0,057–0,072 m. Ou seja, o desenho é **menor** que o
-   * colisor (0,38 < 0,72), não maior. Consequência: o monte físico é mais
-   * denso do que aparenta e há vãos entre as bolas desenhadas.
+   * Fração do raio usada no desenho do grão/torrão. **Vigente: 1 (sem fator)**
+   * — o que se vê é exatamente o que colide e o que pesa. Massa, volume e
+   * colisor saem do mesmo raio; não existe mais "volume representado" maior
+   * que o corpo.
    */
   readonly grainVisualScale: number;
   readonly clodVisualScale: number;
@@ -96,7 +91,11 @@ export interface SoilConfig {
    * corte de custo mais barato que existe aqui.
    */
   readonly lockGrainRotation: boolean;
-  /** Iterações do solver de física (padrão do Rapier é 4). */
+  /**
+   * Iterações do solver de física (padrão do Rapier é 4). Com terra de
+   * 1.800 kg/m³, 3 iterações deixavam os grãos se penetrarem (a concha aceitava
+   * 8× o próprio volume): 8 iterações resolvem o contato antes do próximo passo.
+   */
   readonly solverIterations: number;
   /** Densidade da terra (kg/m³) — dá massa às partículas. */
   readonly grainDensity: number;
@@ -106,6 +105,8 @@ export interface SoilConfig {
   readonly angularDamping: number;
   /** Fração do volume escavado que sai como torrão (0..1). */
   readonly clodFraction: number;
+  /** Volume máximo de um torrão (m³). Acima disso sai mais de um torrão. */
+  readonly clodMaxVolume: number;
   /** Quantidade de esferas por torrão. */
   readonly clodSpheresMin: number;
   readonly clodSpheresMax: number;
@@ -158,40 +159,50 @@ export const SOIL_CONFIG: SoilConfig = {
   maxCutCellsPerStep: 10,
   maxDirtyChunks: 10,
 
-  // Volume representado por grão continua no topo da faixa (menos corpos para o
-  // mesmo volume). O que muda é a **aparência**: o grão físico é desenhado
-  // menor que o volume que carrega (`grainVisualScale`), senão a terra parece
-  // um saco de bolas de tênis. É aproximação granular documentada, não fluido.
+  // Raio físico do grão (m): desenho, colisor, massa e volume usam este mesmo
+  // número. 0,15–0,19 dá torrões de 30–38 cm de diâmetro.
   grainRadiusMin: 0.15,
   grainRadiusMax: 0.19,
   grainColliderScale: 0.72,
-  clodColliderScale: 0.8,
-  /**
-   * Fração do raio representado usada no desenho do grão: 0,38 desenha uma bola
-   * de 5,7–7,2 cm de raio (11–14 cm de diâmetro) a partir de um colisor de
-   * 10,8–13,7 cm de raio, sem mudar massa, volume nem número de corpos.
-   */
-  grainVisualScale: 0.38,
-  /** Fração do raio usada no desenho das esferas do torrão. */
-  clodVisualScale: 0.9,
+  clodColliderScale: 1,
+  /** Mesmo fator do colisor: o que se vê é exatamente o que colide e pesa. */
+  grainVisualScale: 0.72,
+  clodVisualScale: 1,
   lockGrainRotation: true,
-  solverIterations: 3,
-  grainDensity: 1500,
+  solverIterations: 6,
+  /**
+   * Densidade da terra **representada** (kg/m³). A massa de cada corpo sai
+   * deste número vezes o volume que ele representa — não o volume do colisor.
+   * Antes a massa saía do colisor (0,72³ = 37 % do volume), e a terra pesava
+   * como isopor: 560 kg/m³ efetivos. 1.800 kg/m³ é terra argilosa compactada,
+   * dentro da faixa pedida (1.600–2.000).
+   */
+  grainDensity: 1800,
   /**
    * Atrito da terra solta. Era 0,95: alto o bastante para a pilha ficar em
-   * blocos e não escorrer da concha. 0,55 acomoda e despeja como areia grossa.
+   * blocos e não escorrer da concha. A terra agora usa a regra de combinação
+   * **mínimo** contra o chão (1,1), então este número vale também no contato
+   * com o terreno: 0,35 escorre como areia grossa sem virar sabão.
    */
-  friction: 0.45,
-  restitution: 0.02,
-  linearDamping: 0.22,
+  friction: 0.35,
+  restitution: 0,
+  /** Amortecimento baixo: a terra precisa escorrer, não boiar. */
+  linearDamping: 0.12,
   angularDamping: 0.5,
 
   /** Fração de torrões no material escavado (o resto é terra fina). */
   clodFraction: 0.18,
+  /**
+   * Torrões pequenos e coesos: no máximo 0,0045 m³ (≈ 20 cm de diâmetro
+   * equivalente, somando 3–4 esferas). Antes o teto era 0,03 m³ e o medido na
+   * bancada chegava a 0,0084 m³ (25 cm) — o que parecia bloco.
+   */
+  clodMaxVolume: 0.0045,
   clodSpheresMin: 3,
-  clodSpheresMax: 5,
-  clodMinVolume: 0.006,
-  clodBreakSpeed: 3,
+  clodSpheresMax: 4,
+  clodMinVolume: 0.003,
+  /** Variação de velocidade que desfaz o torrão: 1,5 m/s quebra no impacto. */
+  clodBreakSpeed: 1.5,
   settleTime: 1.5,
   settleSpeed: 0.12,
   maxConversions: 8,

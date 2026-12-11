@@ -100,13 +100,6 @@ export class JointLink {
   overloadTime = 0;
   /** Tempo acumulado acima do limite de impacto (s). */
   impactTime = 0;
-  /**
-   * Válvula de alívio: a junta está sendo comandada mas não se move (travada).
-   * Nesse estado o esforço vem do batente hidráulico, não de um choque — e
-   * equipamento real tem válvula de alívio justamente para isso. Com `relief`
-   * ligado o dano não acumula.
-   */
-  relief = false;
   private warned = false;
 
   private readonly prevVelocity = new Vector3();
@@ -139,12 +132,8 @@ export class JointLink {
       // |a - g| com g apontando para baixo.
       accelY = Math.sqrt(ax * ax + (ay - GRAVITY) * (ay - GRAVITY) + az * az);
     }
-    const previous = this.prevValid ? this.prevVelocity.clone() : null;
     this.prevVelocity.set(vel.x, vel.y, vel.z);
     this.prevValid = true;
-    // Variação brusca de velocidade = choque. Nesse caso o alívio não vale,
-    // mesmo que a junta esteja parada depois da pancada.
-    const deltaSpeed = previous ? previous.distanceTo(this.prevVelocity) : 0;
 
     const inertial = this.subtreeMass * accelY;
     const contact = physics.contactLoad(this.child);
@@ -159,17 +148,12 @@ export class JointLink {
     // O pico instantâneo conta para ruptura, mas o HUD mostra a versão suavizada.
     if (instant > this.effort) this.effort = Math.min(this.effort, instant);
 
-    // Acúmulo de dano por tempo (não por pico isolado). Com a válvula de alívio
-    // aberta (comando sem movimento) o esforço é aliviado: não acumula dano.
-    if (this.relief && deltaSpeed < 2) {
-      this.impactTime = Math.max(0, this.impactTime - dt * 4);
-      this.overloadTime = Math.max(0, this.overloadTime - dt * 2);
-    } else {
-      if (instant > this.forceLimit * IMPACT_RATIO) this.impactTime += dt;
-      else this.impactTime = Math.max(0, this.impactTime - dt * 2);
-      if (instant > this.forceLimit * OVERLOAD_RATIO) this.overloadTime += dt;
-      else this.overloadTime = Math.max(0, this.overloadTime - dt * 1.5);
-    }
+    // Acúmulo de dano por tempo (não por pico isolado): impacto sustentado ou
+    // sobrecarga contínua. Sem isenção — o esforço medido é o esforço contado.
+    if (instant > this.forceLimit * IMPACT_RATIO) this.impactTime += dt;
+    else this.impactTime = Math.max(0, this.impactTime - dt * 2);
+    if (instant > this.forceLimit * OVERLOAD_RATIO) this.overloadTime += dt;
+    else this.overloadTime = Math.max(0, this.overloadTime - dt * 1.5);
   }
 
   /** Razão de esforço em relação ao limite nominal (1 = carga nominal). */
@@ -202,11 +186,6 @@ export class JointLink {
 
   resetWarning(): void {
     this.warned = false;
-  }
-
-  /** Liga/desliga a válvula de alívio (comando sem movimento). */
-  setRelief(on: boolean): void {
-    this.relief = on;
   }
 
   /** Chamado quando a junta é removida do mundo. */

@@ -207,14 +207,10 @@ export class SoilSystem {
     // Terra dentro da concha não pode virar terreno fixo: as partículas recebem
     // as zonas ocupadas pelas máquinas e não assentam ali.
     this.particles.setNoSettleZones(tools);
-    for (const tool of tools) {
-      // Ao levantar, a terra solta em volta da concha é empurrada para fora em
-      // vez de ficar entalada entre a casca e o chão (o material granular real
-      // flui; a pilha de corpos rígidos, não). Aproximação documentada.
-      if ((tool.breakout ?? 0) > 0) this.shoveGrains(tool, dt);
-      if (tool.dump) this.slideOut(tool, dt);
-      this.dig(dt, tool);
-    }
+    // Nenhum impulso roteirizado nos grãos: a terra só se move por gravidade e
+    // contato resolvidos pelo solver. O que existe é o corte (voxels) e a
+    // conversão de volume em corpos rígidos.
+    for (const tool of tools) this.dig(dt, tool);
 
     this.particles.update(dt, focus);
     this.stats.rebuilt = this.chunks.rebuildDirty(this.maxRebuilds, this.rebuildBudgetMs);
@@ -236,71 +232,6 @@ export class SoilSystem {
   }
 
   // ---------- escavação ----------
-
-  /** Afasta a terra solta que a concha está espremendo ao levantar. */
-  private shoveGrains(tool: DigTool, dt: number): void {
-    const body = tool.body;
-    const t = body.translation();
-    const r = body.rotation();
-    this.pos.set(t.x, t.y, t.z);
-    this.quat.set(r.x, r.y, r.z, r.w);
-    this.m4.compose(this.pos, this.quat, ONE);
-    this.inv.copy(this.m4).invert();
-    this.center.copy(tool.center).applyMatrix4(this.m4);
-    const margin = 0.25;
-    const particles = this.particles;
-    for (let i = 0; i < particles.grainCount; i++) {
-      const grain = particles.grainBodyAt(i);
-      if (!grain) continue;
-      const p = grain.translation();
-      this.local.set(p.x, p.y, p.z).applyMatrix4(this.inv);
-      const dx = this.local.x - tool.center.x;
-      const dy = this.local.y - tool.center.y;
-      const dz = this.local.z - tool.center.z;
-      if (Math.abs(dx) > tool.half.x + margin) continue;
-      if (Math.abs(dy) > tool.half.y + margin) continue;
-      if (Math.abs(dz) > tool.half.z + margin) continue;
-      // Empurra para fora do eixo da concha e um pouco para cima.
-      this.relative.set(p.x - this.center.x, p.y - this.center.y + 0.25, p.z - this.center.z);
-      const length = this.relative.length();
-      if (length < 1e-4) continue;
-      this.relative.multiplyScalar(1 / length);
-      const push = Math.min(0.9, 26 * dt);
-      const mass = grain.mass();
-      grain.applyImpulse(
-        { x: this.relative.x * mass * push, y: this.relative.y * mass * push, z: this.relative.z * mass * push },
-        true,
-      );
-    }
-  }
-
-  /** Empurra a terra para fora da concha (boca = +z local) ao despejar. */
-  private slideOut(tool: DigTool, dt: number): void {
-    const body = tool.body;
-    const t = body.translation();
-    const r = body.rotation();
-    this.quat.set(r.x, r.y, r.z, r.w);
-    this.pos.set(t.x, t.y, t.z);
-    this.m4.compose(this.pos, this.quat, ONE);
-    this.inv.copy(this.m4).invert();
-    this.upLocal.set(0, 0, 1).transformDirection(this.m4).normalize();
-    const particles = this.particles;
-    for (let i = 0; i < particles.grainCount; i++) {
-      const grain = particles.grainBodyAt(i);
-      if (!grain) continue;
-      const p = grain.translation();
-      this.local.set(p.x, p.y, p.z).applyMatrix4(this.inv);
-      if (Math.abs(this.local.x - tool.center.x) > tool.half.x + 0.07) continue;
-      if (Math.abs(this.local.y - tool.center.y) > tool.half.y + 0.07) continue;
-      if (Math.abs(this.local.z - tool.center.z) > tool.half.z + 0.07) continue;
-      const push = Math.min(1.4, 46 * dt);
-      const mass = grain.mass();
-      grain.applyImpulse(
-        { x: this.upLocal.x * mass * push, y: (this.upLocal.y * push - 0.25) * mass, z: this.upLocal.z * mass * push },
-        true,
-      );
-    }
-  }
 
   private dig(dt: number, tool: DigTool): void {
     const body = tool.body;
@@ -473,7 +404,7 @@ export class SoilSystem {
     const cz0 = Math.max(0, field.cellFromWorldZ(this.aabbMin.z));
     const cz1 = Math.min(field.nz - 1, field.cellFromWorldZ(this.aabbMax.z));
 
-    const pad = tool.cutRadius + (tool.breakout ?? 0);
+    const pad = tool.cutRadius;
     const hx = tool.half.x + pad;
     const hy = tool.half.y + pad;
     const hz = tool.half.z + pad;
@@ -543,13 +474,13 @@ export class SoilSystem {
   }
 
   private flushSpawns(vx: number, vy: number, vz: number): void {
-    const minGrain = sphereVolume(SOIL_CONFIG.grainRadiusMin);
+    const minGrain = sphereVolume(SOIL_CONFIG.grainRadiusMin * SOIL_CONFIG.grainVisualScale);
     const jitter = SOIL_CONFIG.spawnJitter;
 
     let spawnedThisStep = 0;
     while (this.grainAcc >= minGrain && spawnedThisStep < SOIL_CONFIG.maxSpawnsPerStep) {
       const radius = SOIL_CONFIG.grainRadiusMin + this.rng.next() * (SOIL_CONFIG.grainRadiusMax - SOIL_CONFIG.grainRadiusMin);
-      const volume = sphereVolume(radius);
+      const volume = sphereVolume(radius * SOIL_CONFIG.grainVisualScale);
       if (volume > this.grainAcc) break;
       const jx = (this.rng.next() - 0.5) * jitter;
       const jy = (this.rng.next() - 0.5) * jitter;
@@ -569,7 +500,7 @@ export class SoilSystem {
     }
 
     if (this.clodAcc >= SOIL_CONFIG.clodMinVolume) {
-      const volume = Math.min(this.clodAcc, 0.03);
+      const volume = Math.min(this.clodAcc, SOIL_CONFIG.clodMaxVolume);
       const spawned = this.particles.spawnClod(
         this.spawnPos.x,
         this.spawnPos.y,
@@ -581,6 +512,11 @@ export class SoilSystem {
       );
       if (spawned) this.clodAcc -= volume;
     }
+  }
+
+  /** Altura da superfície escavável em (x, z) — diagnóstico e bancada. */
+  surfaceHeight(x: number, z: number): number {
+    return this.field.surfaceY(x, z);
   }
 
   // ---------- contabilidade ----------

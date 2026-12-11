@@ -173,6 +173,11 @@ export class SoilParticles {
     return this.grainVolumeTotal;
   }
 
+  /** Volumes (m³) dos torrões ativos — diagnóstico e bancada de terra. */
+  clodVolumes(): number[] {
+    return this.clods.map((clod) => clod.volume);
+  }
+
   get volumeInClods(): number {
     return this.clodVolumeTotal;
   }
@@ -219,18 +224,52 @@ export class SoilParticles {
     // liberdade por grão do solver.
     if (SOIL_CONFIG.lockGrainRotation) desc = desc.lockRotations();
     const body = this.physics.createBody(desc);
+    // Raio físico = desenho = colisor. Volume e massa saem daqui, então a
+    // densidade da config é a densidade de verdade da terra.
     const collider = RAPIER.ColliderDesc.ball(radius * SOIL_CONFIG.grainColliderScale)
       .setDensity(SOIL_CONFIG.grainDensity)
       .setFriction(SOIL_CONFIG.friction)
+      .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
       .setRestitution(SOIL_CONFIG.restitution)
       .setCollisionGroups(SOIL_GROUPS);
     this.physics.createCollider(collider, body);
 
-    const volume = sphereVolume(radius);
+    const volume = sphereVolume(radius * SOIL_CONFIG.grainVisualScale);
     this.grains.push({ body, radius, volume, rest: 0 });
     this.grainVolumeTotal += volume;
     this.stats.spawned++;
     return true;
+  }
+
+  /** Volume de cada grão ativo (m³) — diagnóstico e testes de conservação. */
+  grainVolumes(): number[] {
+    const out: number[] = [];
+    for (const grain of this.grains) {
+      if (grain.body.isValid() === false) continue;
+      out.push(grain.volume);
+    }
+    return out;
+  }
+
+  /**
+   * Existe grão ativo a menos de `radius` do ponto? Usado antes de criar um
+   * corpo novo: dois grãos nascidos no mesmo lugar se interpenetram, o solver
+   * gasta o quadro inteiro empurrando-os e a terra parece dura. Melhor segurar
+   * o volume em trânsito e tentar de novo no passo seguinte.
+   */
+  grainNear(x: number, y: number, z: number, radius: number): boolean {
+    for (const grain of this.grains) {
+      if (grain.body.isValid() === false) continue;
+      const t = grain.body.translation();
+      const dx = t.x - x;
+      const dy = t.y - y;
+      const dz = t.z - z;
+      // 0,95 × soma dos raios: encosta sem sobrepor. Sobrepor é o que faz a
+      // concha aceitar 3× o próprio volume e a terra virar bloco.
+      const min = (radius + grain.radius) * 0.95;
+      if (dx * dx + dy * dy + dz * dz < min * min) return true;
+    }
+    return false;
   }
 
   /**
@@ -277,6 +316,7 @@ export class SoilParticles {
         .setTranslation(ox, oy, oz)
         .setDensity(SOIL_CONFIG.grainDensity)
         .setFriction(SOIL_CONFIG.friction)
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setRestitution(SOIL_CONFIG.restitution)
         .setCollisionGroups(SOIL_GROUPS);
       this.physics.createCollider(collider, body);

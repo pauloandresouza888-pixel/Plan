@@ -28,9 +28,20 @@ import { meshBox, meshCylinder, place } from '../render/shapes';
 // valores antigos (30/22/15 kN·m) a máquina não levantava a concha cheia e
 // afundava escavando. A terra continua sobrecarregando a junta quando passa
 // muito disso (limites de ruptura na tabela de juntas).
-const BOOM_FORCE = 90000;
-const ARM_FORCE = 80000;
-const BUCKET_FORCE = 45000;
+/**
+ * Força dos cilindros (N·m no eixo de cada junta).
+ *
+ * Eram 90/80/45 kN·m quando existia a válvula de retenção **cinemática**: ao
+ * soltar a alavanca o código travava o ângulo da junta, então a lança ficava
+ * parada mesmo sem força para se segurar. Sem o travamento (removido nesta
+ * rodada, a pedido), 90 kN·m não sustentam a lança com braço e concha: o
+ * conjunto desabava até a junta bater no batente e a concha ficava presa a
+ * 0,6 m do chão, sem conseguir encostar. 140/120/60 kN·m seguram o próprio peso
+ * e ainda estolam antes de romper (medido em `check:operacao`).
+ */
+const BOOM_FORCE = 140000;
+const ARM_FORCE = 120000;
+const BUCKET_FORCE = 60000;
 const SLEW_FORCE = 60000; // torque de giro da torre (kN·m reais são ainda maiores)
 
 const BOOM_SPEED = 0.85; // rad/s
@@ -74,14 +85,6 @@ export class Excavator extends Machine {
   private bucket!: RigidBody;
   private slew!: ImpulseJoint;
   private boomJoint!: ImpulseJoint;
-  /**
-   * Ângulo retido de cada junta hidráulica (rad). Quando a alavanca volta ao
-   * centro, o motor passa de "velocidade" para "posição" nesta referência:
-   * é a válvula de retenção do cilindro segurando a carga. Medido antes da
-   * correção: soltar o botão derrubava a concha de 4,44 m para 3,05 m em 1 s.
-   */
-  private readonly holdAngle = { boom: 0, arm: 0, bucket: 0 };
-  private readonly heldPrev = { boom: true, arm: true, bucket: true };
   private armJoint!: ImpulseJoint;
   private bucketJoint!: ImpulseJoint;
   private readonly terrain: Terrain;
@@ -529,79 +532,21 @@ export class Excavator extends Machine {
       this.engine.pressure > 0.25 &&
       Math.abs(controls.boom) + Math.abs(controls.arm) + Math.abs(controls.bucket) > 0.01;
 
-    // Desprendimento: com comando de levantar, a concha abre folga na terra que
-    // a prende (é o que uma escavadeira faz ao puxar a lança/braço). Sem isso a
-    // concha cheia dentro da vala ficava presa no teto de terra.
-    const lifting = Math.max(0, controls.boom) + Math.max(0, -controls.arm) > 0.3;
-    for (const tool of this.toolList) {
-      tool.breakout = lifting ? 0.2 : 0;
-      tool.dump = controls.bucket < -0.2;
-    }
-
-    // ---------- válvulas de retenção ----------
-    // Medição que motivou isto: com a lança levantada e os botões soltos, a
-    // concha caía de 4,44 m para 3,05 m em 1 s — o motor de velocidade zero não
-    // segurava o peso. Uma válvula de retenção de verdade simplesmente mantém o
-    // cilindro na posição; aqui isso é um servo de posição no ângulo em que a
-    // alavanca foi solta (o motor de velocidade continua comandando o movimento).
-    const angleBoom = this.relativeAngle(this.upper, this.boom);
-    const angleArm = this.relativeAngle(this.boom, this.arm);
-    const angleBucket = this.relativeAngle(this.arm, this.bucket);
-    const LOCK = 0.06;
-    const HOLD_BAND = 0.05;
-    const boomHeld = Math.abs(controls.boom) < HOLD_BAND;
-    const armHeld = Math.abs(controls.arm) < HOLD_BAND;
-    const bucketHeld = Math.abs(controls.bucket) < HOLD_BAND;
-    // A referência é o ângulo em que a alavanca foi solta (aresta de soltura),
-    // não o ângulo de montagem: sem isso o servo puxava a peça de volta para a
-    // pose inicial assim que o jogador soltava o botão.
-    if (!boomHeld) this.holdAngle.boom = angleBoom;
-    else if (!this.heldPrev.boom) this.holdAngle.boom = angleBoom;
-    if (!armHeld) this.holdAngle.arm = angleArm;
-    else if (!this.heldPrev.arm) this.holdAngle.arm = angleArm;
-    if (!bucketHeld) this.holdAngle.bucket = angleBucket;
-    else if (!this.heldPrev.bucket) this.holdAngle.bucket = angleBucket;
-    this.heldPrev.boom = boomHeld;
-    this.heldPrev.arm = armHeld;
-    this.heldPrev.bucket = bucketHeld;
-
     if (this.slew.isValid()) {
       this.slew.setMotorMaxForce(SLEW_FORCE * hydraulic);
       this.slew.configureMotorVelocity(controls.slew * SLEW_SPEED * hydraulic, 22000);
     }
+    // Sem válvula de retenção cinemática: alavanca solta = motor com alvo de
+    // velocidade zero e força limitada pela pressão. A lança e o braço descem
+    // pelo próprio peso, como numa máquina de verdade.
     if (this.boomJoint.isValid()) {
       this.boomJoint.setMotorMaxForce(BOOM_FORCE * hydraulic);
-      if (boomHeld) {
-        this.boomJoint.setLimits(this.holdAngle.boom - LOCK, this.holdAngle.boom + LOCK);
-        this.boomJoint.configureMotorVelocity(0, 200000);
-      } else {
-        this.boomJoint.setLimits(-0.95, 1.35);
-        this.boomJoint.configureMotorVelocity(controls.boom * BOOM_SPEED * hydraulic, 200000);
-      }
+      this.boomJoint.configureMotorVelocity(controls.boom * BOOM_SPEED * hydraulic, 200000);
     }
     if (this.armJoint.isValid()) {
       this.armJoint.setMotorMaxForce(ARM_FORCE * hydraulic);
-      if (armHeld) {
-        this.armJoint.setLimits(this.holdAngle.arm - LOCK, this.holdAngle.arm + LOCK);
-        this.armJoint.configureMotorVelocity(0, 140000);
-      } else {
-        this.armJoint.setLimits(-1.9, 0.9);
-        this.armJoint.configureMotorVelocity(controls.arm * ARM_SPEED * hydraulic, 140000);
-      }
+      this.armJoint.configureMotorVelocity(controls.arm * ARM_SPEED * hydraulic, 140000);
     }
-    // Válvula de alívio: alavanca acionada e junta sem velocidade = travada.
-    // O esforço vem do batente hidráulico e não deve virar dano (era o que
-    // rompia a junta da concha presa no chão).
-    // Válvula de alívio: junta sem velocidade de rotação = travada (comando
-    // parado no batente ou cilindro retido). O esforço vem do batente, não de um
-    // choque, e não deve virar dano. Era isso que rompia a concha presa no chão.
-    const boomSpeed = Math.abs(this.boom.angvel().x) + Math.abs(this.boom.angvel().z);
-    const armSpeed = Math.abs(this.arm.angvel().x) + Math.abs(this.arm.angvel().z);
-    const bucketSpeed = Math.abs(this.bucket.angvel().x) + Math.abs(this.bucket.angvel().z);
-    this.setRelief('boom', boomSpeed < 0.12);
-    this.setRelief('arm', armSpeed < 0.12);
-    this.setRelief('bucket', bucketSpeed < 0.12);
-
     if (this.bucketJoint.isValid()) {
       this.bucketJoint.setMotorMaxForce(BUCKET_FORCE * hydraulic);
       // Sinal invertido de propósito: no eixo da concha, positivo "fecha" a
@@ -609,13 +554,7 @@ export class Excavator extends Machine {
       // negativo abre a boca para despejar. Sem a inversão o botão "fechar"
       // girava os dentes para baixo, a concha empurrava a terra para fora e
       // subia vazia.
-      if (bucketHeld) {
-        this.bucketJoint.setLimits(this.holdAngle.bucket - LOCK, this.holdAngle.bucket + LOCK);
-        this.bucketJoint.configureMotorVelocity(0, 60000);
-      } else {
-        this.bucketJoint.setLimits(-1.35, 1.0);
-        this.bucketJoint.configureMotorVelocity(-controls.bucket * BUCKET_SPEED * hydraulic, 60000);
-      }
+      this.bucketJoint.configureMotorVelocity(-controls.bucket * BUCKET_SPEED * hydraulic, 60000);
     }
   }
 
@@ -760,15 +699,6 @@ export class Excavator extends Machine {
     return this.arm.translation().z;
   }
 
-  /** Ângulo relativo (rad) entre dois corpos em torno do eixo x do dobradiço. */
-  private relativeAngle(parent: { rotation(): { x: number; y: number; z: number; w: number } }, child: { rotation(): { x: number; y: number; z: number; w: number } }): number {
-    const qp = parent.rotation();
-    const qc = child.rotation();
-    const inv = new THREE.Quaternion(-qp.x, -qp.y, -qp.z, qp.w);
-    const rel = new THREE.Quaternion(qc.x, qc.y, qc.z, qc.w).premultiply(inv);
-    return 2 * Math.atan2(rel.x, rel.w);
-  }
-
   bucketAngle(): number {
     const qa = this.arm.rotation();
     const qk = this.bucket.rotation();
@@ -812,6 +742,16 @@ export class Excavator extends Machine {
 
   get bucketBody(): RigidBody {
     return this.bucket;
+  }
+
+  /** Caixa interna da concha para diagnóstico, mesmo com a máquina parada. */
+  get bucketBox(): DigTool | null {
+    return this.toolList[0] ?? null;
+  }
+
+  /** A máquina está apta a escavar neste instante (motor, pressão e comando). */
+  get isOperating(): boolean {
+    return this.operating && this.brokenCount === 0;
   }
 
   /** Caixa interna da concha: é o que a terra escavável enxerga. */

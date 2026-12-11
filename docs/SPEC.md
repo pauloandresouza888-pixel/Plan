@@ -385,34 +385,34 @@ Máquina com junta rompida **para de escavar**.
 
 | Item | Valor padrão |
 | --- | --- |
-| Raio | 0,1 – 0,12 m (`grainRadiusMin` / `grainRadiusMax`) |
-| Colisor | 0,72 do raio (`grainColliderScale`) — ver nota |
+| Raio de configuração | 0,15 – 0,19 m (`grainRadiusMin` / `grainRadiusMax`) |
+| Raio **físico** | 0,108 – 0,137 m = configuração × 0,72 (`grainColliderScale` = `grainVisualScale`) |
 | Corpo | esfera dinâmica, rotação travada (`lockGrainRotation`) |
-| Densidade | 1500 kg/m³ |
-| Atrito / restituição | 0,95 / 0,02 |
-| Amortecimento | 0,35 linear / 0,6 angular |
+| Densidade | 1.800 kg/m³ — massa = densidade × volume do corpo (9,5–19,3 kg por grão) |
+| Atrito / restituição | 0,35 (regra de combinação **mínimo**) / 0 |
+| Amortecimento | 0,12 linear / 0,5 angular |
 | Velocidade máxima | 6 m/s (`maxParticleSpeed`) |
 | Iterações do solver | 3 (`solverIterations`) |
 | Desenho | `InstancedMesh` (um por grão e um por torrão, sem alocação por quadro) |
 
-Nota do colisor a 0,72 do raio: o requisito de conservação exige que a terra
-escavada vire partículas sem sobra; com colisor no raio cheio o empacotamento de
-100 % é impossível (esferas não enchem o volume) e o solver entra em pico
-empurrando esferas sobrepostas. Com 0,72 o desenho continua sendo a esfera cheia
-e o custo cai muito; o volume contábil é o da esfera cheia.
+**Desenho = colisor = volume = massa.** O raio que aparece na tela é o mesmo do
+colisor, e o volume (e portanto a massa, na densidade da config) sai desse mesmo
+raio. Antes havia três números diferentes — raio 0,15–0,19, colisor 0,72 × raio e
+desenho 0,38 × raio — e o corpo ocupava 1/8 do volume que dizia carregar: a
+concha aceitava 1,6 m³ de terra num caixote de 0,6 m³ e o material virava bloco.
 
 ### Torrões
 
-Um torrão é **um** corpo rígido com 3 a 7 esferas (compound), volume total
-`clodMinVolume` (0,008 m³) a 0,03 m³, cor mais escura que o grão
-(`darken(COLORS.dirt, 0.72)`). Por padrão **30 %** do volume escavado vira
-torrão (`clodFraction`); o resto vira grão.
+Um torrão é **um** corpo rígido com 3 a 4 esferas (compound), volume de 0,003 m³
+até 0,0045 m³ (≈ 16–20 cm de diâmetro equivalente), cor mais escura que o grão
+(`darken(COLORS.dirt, 0.72)`). Por padrão **18 %** do volume escavado vira torrão
+(`clodFraction`); o resto vira grão. Antes o teto era 0,03 m³ e o medido chegava
+a 0,0084 m³ (25 cm) — o que parecia bloco.
 
 Quebra: a cada passo compara-se a velocidade do corpo com a do passo anterior
-(`dv = |v − v_anterior|`). Se `dv > clodBreakSpeed` (3 m/s), o torrão é dividido
-em dois corpos menores com metade do volume cada; abaixo de
-`clodMinVolume * 0,5` o material volta a ser grão. O volume é conservado na
-divisão (teste 6 confere).
+(`dv = |v − v_anterior|`). Se `dv > clodBreakSpeed` (1,5 m/s), o torrão é dividido
+em dois corpos menores com metade do volume cada; abaixo de `clodMinVolume * 0,5`
+o material volta a ser grão. O volume é conservado na divisão (teste 6 confere).
 
 ### Assentamento, orçamento e conservação
 

@@ -73,18 +73,6 @@ export interface DigTool {
   edge: THREE.Vector3[];
   /** Raio da faixa de corte em volta da trajetória dos dentes (m). */
   cutRadius: number;
-  /**
-   * Folga extra de desprendimento (m), ligada quando o operador manda levantar.
-   * Sem ela a concha cheia, dentro da vala, empurra o teto de terra e não sai:
-   * é a assistência de "breakout" de uma escavadeira, documentada na SPEC.
-   */
-  breakout?: number;
-  /**
-   * Comando de despejar ativo. A terra dentro da concha recebe um empurrão na
-   * direção da boca: granulados reais escorrem ao abrir, um monte de esferas
-   * rígidas fica preso por atrito (aproximação documentada).
-   */
-  dump?: boolean;
 }
 
 export const NO_DIG_TOOLS: readonly DigTool[] = [];
@@ -374,11 +362,6 @@ export abstract class Machine {
 
   get damageOn(): boolean {
     return this.damageEnabled;
-  }
-
-  /** Liga a válvula de alívio de um vínculo (comando hidráulico sem movimento). */
-  protected setRelief(partId: string, on: boolean): void {
-    for (const link of this.links) if (link.partId === partId) link.setRelief(on);
   }
 
   /** Ids das juntas rompidas (testes e painel de debug). */

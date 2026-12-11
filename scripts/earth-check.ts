@@ -152,9 +152,12 @@ console.log('\n=== 2. GRÃO PARADO VIRA VOXEL ===');
   park(rig);
   const surface = field.surfaceY(6, 6);
   const radius = 0.09;
-  const grainVolume = (4 / 3) * Math.PI * radius ** 3;
   const voxelsBefore = field.voxelVolume;
   const spawned = particles.spawnGrain(6, surface + 0.2, 6, 0, 0, 0, radius);
+  // O volume vem do próprio corpo criado: com desenho = colisor = volume, o
+  // raio físico não é mais o raio de configuração, e repetir a fórmula aqui
+  // (ou assumir o raio cru) mediria a fórmula, não a conservação.
+  const grainVolume = particles.grainVolumes().at(-1) ?? 0;
   run(rig, Math.ceil((SOIL_CONFIG.settleTime + 0.9) / DT));
   const recovered = field.voxelVolume - voxelsBefore;
   check('Grão de teste nasceu', spawned && particles.stats.spawned > 0, `raio ${radius} m, ${grainVolume.toFixed(5)} m³`);
@@ -448,7 +451,8 @@ console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
   const liftedY = tool ? tool.body.translation().y : 0;
   const carriedLifted = grainsInBucket();
   phase(120, { slew: 1 });
-  phase(120, { bucket: -1 });
+  // Despeja abrindo: a terra sai pela boca, por gravidade (sem `slideOut`).
+  phase(120, { bucket: 1 });
   phase(150, {});
   // Sobe de novo, para longe do monte: o que ficou na concha é o que ela ainda
   // carrega de verdade (medir com a boca aberta sobre a pilha conta o monte).
