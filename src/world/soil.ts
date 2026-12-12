@@ -219,13 +219,17 @@ export class SoilSystem {
    * Marca no chão a passagem das esteiras (só desenho: escurece a célula de
    * topo). Chamado pelo laço do jogo com os pontos de contato das esteiras.
    */
-  markTracks(points: readonly THREE.Vector3[], dt: number): void {
+  markTracks(points: readonly THREE.Vector3[], dt: number): number {
     // ~180 marcações por segundo por ponto, saturadas: passar devagar marca
     // mais que passar rápido.
     const amount = Math.min(40, 10 + dt * 600);
+    let touched = 0;
     for (const point of points) {
-      this.field.compactAt(point.x, point.z, 0.34, amount);
+      touched += this.field.compactAt(point.x, point.z, 0.34, amount);
     }
+    // Devolve quantas células de terra a esteira encostou: é o que suja a
+    // sapata (em chão sem terra escavável, `compactAt` não marca nada).
+    return touched;
   }
 
   update(dt: number, focus: THREE.Vector3, tools: readonly DigTool[]): void {

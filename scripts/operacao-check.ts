@@ -117,7 +117,7 @@ class Rig {
       this.excavator.postStep(DT);
       this.truck.postStep(DT);
       this.soil.update(DT, focus, this.excavator.digTools);
-      this.soil.markTracks(this.excavator.trackContacts(), DT);
+      this.excavator.soilOnTracks(this.soil.markTracks(this.excavator.trackContacts(), DT), DT);
       this.excavator.soilOnTeeth(this.soil.stats.dugStep, DT);
       this.excavator.syncVisuals(DT);
     }
@@ -144,7 +144,7 @@ class Rig {
       this.physics.step();
       this.excavator.postStep(DT);
       this.soil.update(DT, focus, this.excavator.digTools);
-      this.soil.markTracks(this.excavator.trackContacts(), DT);
+      this.excavator.soilOnTracks(this.soil.markTracks(this.excavator.trackContacts(), DT), DT);
       this.excavator.soilOnTeeth(this.soil.stats.dugStep, DT);
       this.excavator.syncVisuals(DT);
     }
@@ -297,6 +297,15 @@ console.log('\n=== 2. SOLTAR O TOQUE ENCERRA O COMANDO ===');
     'Soltar o joystick zera o comando e freia a máquina',
     Math.abs(command.left) < 0.01 && Math.abs(command.right) < 0.01 && stopped < 0.2,
     `comando ${command.left.toFixed(2)}/${command.right.toFixed(2)} m/s; velocidade ${fast.toFixed(2)} -> ${stopped.toFixed(2)} m/s`,
+  );
+
+  // Sapata barrenta: andando sobre a terra, a esteira junta terra (tom tingido
+  // por instância); depois de parar em chão limpo, seca.
+  const dirtAfterDrive = rig.excavator.trackDirtAmount;
+  check(
+    'Esteira junta terra ao andar sobre o canteiro',
+    dirtAfterDrive > 0.2,
+    `terra nas sapatas ${(dirtAfterDrive * 100).toFixed(0)} %`,
   );
 
   // Marca da esteira: o chão por onde a máquina andou fica compactado (só

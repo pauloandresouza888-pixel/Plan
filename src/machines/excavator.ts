@@ -111,6 +111,10 @@ export class Excavator extends Machine {
   private coating = 0;
   private coatingMesh: THREE.InstancedMesh | null = null;
   private readonly coatingSeeds: Array<{ x: number; y: number; z: number; s: number; r: number }> = [];
+  /** Terra grudada nas sapatas (0..1) e a malha das sapatas para tingir. */
+  private trackDirt = 0;
+  private shoesMesh: THREE.InstancedMesh | null = null;
+  private shoeCount = 0;
   /** Alavanca de comando acionada neste quadro (só então a concha escava). */
   private operating = false;
   /** Velocidades pedidas às esteiras (m/s), para diagnóstico e testes. */
@@ -281,6 +285,8 @@ export class Excavator extends Machine {
       }
       shoes.instanceMatrix.needsUpdate = true;
       baseMesh.add(shoes);
+      this.shoesMesh = shoes;
+      this.shoeCount = COUNT * 2;
       // Rodas-guia grandes nas pontas (roda motriz e tensor), visíveis de lado.
       for (const side of [-1, 1]) {
         for (const end of [-1, 1]) {
@@ -958,6 +964,34 @@ export class Excavator extends Machine {
       mesh.setMatrixAt(i, m);
     }
     mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * Terra grudada nas sapatas. `touched` é quantas células de terra a esteira
+   * acabou de marcar (vem de `soil.markTracks`): passando por cima da terra, a
+   * sapata fica barrenta em ~2 s; em chão limpo (ou parada), seca e volta ao
+   * aço. O tom da sapata é tingido por instância (setColorAt).
+   */
+  soilOnTracks(touched: number, dt: number): void {
+    if (touched > 0) this.trackDirt = Math.min(1, this.trackDirt + dt * 0.55);
+    else this.trackDirt = Math.max(0, this.trackDirt - dt * 0.18);
+    const shoes = this.shoesMesh;
+    if (!shoes) return;
+    const steel = new THREE.Color(0x383a42);
+    const soil = new THREE.Color(0x6b4a32);
+    const mix = new THREE.Color();
+    for (let i = 0; i < this.shoeCount; i++) {
+      // Cada sapata suja um pouco diferente: a esteira não vira um borrão.
+      const bias = 0.55 + 0.45 * Math.sin(i * 1.7);
+      mix.copy(steel).lerp(soil, Math.min(1, this.trackDirt * bias * 1.35));
+      shoes.setColorAt(i, mix);
+    }
+    if (shoes.instanceColor) shoes.instanceColor.needsUpdate = true;
+  }
+
+  /** Terra atual nas sapatas (0..1) — usado nos testes. */
+  get trackDirtAmount(): number {
+    return this.trackDirt;
   }
 
   /** Lama atual na boca da concha (0..1) — usado nos testes. */

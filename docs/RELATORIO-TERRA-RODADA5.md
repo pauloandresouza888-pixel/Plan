@@ -310,13 +310,39 @@ leitura de máquina hidráulica.
 Física intacta; `check:operacao` passa inteiro (inclusive o teste de junta
 rompida, que força a ruptura pelo id).
 
+## 3l. Rodada 14: a esteira que se suja de terra
+
+O pedido: "esteira que desliza sobre a terra e marca a terra, gruda terra na
+esteira e na pá". As **marcas no chão** já existiam desde a rodada 9
+(`soil.markTracks` → `compactAt` escurece a célula de topo na faixa das duas
+esteiras). Faltava o inverso: a terra grudar **na máquina**.
+
+- `soil.markTracks` agora **devolve quantas células compactou**. O número é o
+  "quanto de terra a sapata encostou" daquele passo.
+- `excavator.soilOnTracks(touched, dt)`: com contato a sujeira sobe 0,55/s,
+  sem contato seca 0,18/s (a terra cai da sapata quando ela volta para cima).
+- O tingimento é **por instância** (`setColorAt`): cada uma das 88 sapatas sai
+  de `0x383a42` (aço) para `0x6b4a32` (barro) com um viés pseudoaleatório
+  `sin(i·1.7)`, então a sujeira não é uniforme — há sapata mais limpa que
+  outra, como na foto.
+- `trackDirtAmount` expõe o estado para os testes.
+- A pá continua com `coatingMesh` (a lâmina de terra por dentro da concha) e
+  `soilOnTeeth` (lama no dente); o teste de operação confere os dois junto com
+  o novo.
+
+Resultado: andando sobre o canteiro, as sapatas chegam a **52 % de sujeira** ao
+fim do trecho de teste; paradas em chão limpo, secam. A bancada de imagem
+(`.tmp/maquina.png`, vista `concha` inclusive) não roda física de terra, então
+as sapatas nela saem limpas — a sujeira só aparece no jogo.
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
   contato e pedra real precisaria de mapa/asset — o pedido era sem asset externo.
 - **Marcas de esteira** agora são gravadas pela passagem real das esteiras
   (compactação escurecendo a célula de topo), mas são **mancha de célula de
-  0,25 m**, não o desenho de elos da foto.
+  0,25 m**, não o desenho de elos da foto. A **sujeira nas sapatas** é tinta
+  por instância, não um acúmulo de geometria: não muda a silhueta do elo.
 - **Monte/pilha**: a forma vem do material físico (grãos e torrões), sem arte
   dedicada de pilha. Com a resistência ao rolamento o monte já sai em 22–24°,
   mas terra solta real fica em 30–35°: falta **coesão** (o solver não tem).
