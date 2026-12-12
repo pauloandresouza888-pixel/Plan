@@ -100,7 +100,7 @@ class Rig {
       this.terrain,
       { x: -3.2, z: 4.5, yaw: 0 },
     );
-    this.excavator.setDamageEnabled(this.options.damage ?? true);
+    this.excavator.setDamageEnabled(this.options.damage ?? false);
     this.truck.setDamageEnabled(false);
     this.soil.build();
     this.excavator.engine.toggleIgnition();

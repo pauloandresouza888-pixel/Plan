@@ -98,10 +98,12 @@ export abstract class Machine {
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly extraBodies: RigidBody[] = [];
   /**
-   * Sistema de dano. Desligado, nenhuma junta rompe: é o modo de diagnóstico
-   * usado na bancada para estabilizar a hidráulica antes de religar o dano.
+   * Sistema de dano. **Desligado por padrão**: romper junta por esforço tirava
+   * a máquina do jogador no meio do trabalho (despejar terra já bastava para
+   * quebrar a caçamba) e não é o que o jogo quer ensinar. A bancada de operação
+   * religa este modo de propósito para continuar testando o rompimento.
    */
-  private damageEnabled = true;
+  private damageEnabled = false;
 
   constructor(
     id: MachineId,

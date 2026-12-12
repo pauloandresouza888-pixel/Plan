@@ -294,6 +294,22 @@ fica registrado: mangueiras hidráulicas aparentes (precisam seguir o curso dos
 pistões e seriam o próximo passo), pintura gasta/adesivos, amassados e o
 sombreamento com oclusão que a foto tem e a bancada CPU não simula.
 
+## 3k. Rodada 13: sem quebra de junta e mangueiras na lança
+
+**1. A máquina não quebra mais ao despejar terra.** O sistema de dano rompia
+junta por esforço — e despejar terra já bastava para perder a caçamba no meio do
+trabalho. `damageEnabled` agora é **falso por padrão** (o modo continua no código
+e a bancada de operação religa de propósito para testar o rompimento). É a
+diferença entre um simulador e um jogo que pune o jogador por usar a pá.
+
+**2. Mangueiras hidráulicas aparentes.** Duas linhas de mangueira correndo a
+lança inteira, com barriga, e duas no braço (tubo gerado por curva, 6 lados).
+Antes a lança era um bloco amarelo liso — na foto as mangueiras são o que dá a
+leitura de máquina hidráulica.
+
+Física intacta; `check:operacao` passa inteiro (inclusive o teste de junta
+rompida, que força a ruptura pelo id).
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de

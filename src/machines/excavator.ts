@@ -374,6 +374,23 @@ export class Excavator extends Machine {
     const boomDark = this.newMaterial(COLORS.excavatorDark);
     const boomMesh = new THREE.Group();
     place(meshBox(0.56, 0.64, 3.2, 0.12, boomMat), boomMesh, 0, 0, 0);
+    // Mangueiras hidráulicas aparentes sobre a lança (é o detalhe que mais
+    // aparece na foto de escavadeira): duas linhas que correm de ponta a ponta,
+    // com leve barriga, e um feixe curto no braço. Desenho só.
+    const hoseMat = new THREE.MeshPhongMaterial({ color: 0x24242a, shininess: 18 });
+    const hose = (group: THREE.Group, x: number, y: number, z0: number, z1: number, sag: number): void => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(x, y, z0),
+        new THREE.Vector3(x, y - sag, (z0 + z1) * 0.5 - 0.3),
+        new THREE.Vector3(x, y - sag * 1.3, (z0 + z1) * 0.5 + 0.3),
+        new THREE.Vector3(x, y, z1),
+      ]);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.035, 6, false), hoseMat);
+      tube.castShadow = true;
+      group.add(tube);
+    };
+    hose(boomMesh, 0.13, 0.44, -1.55, 1.55, 0.08);
+    hose(boomMesh, -0.13, 0.44, -1.55, 1.55, 0.1);
     place(meshBox(0.3, 0.3, 0.5, 0.06, boomDark), boomMesh, 0, 0, 1.5);
     place(meshBox(0.3, 0.3, 0.5, 0.06, boomDark), boomMesh, 0, 0, -1.5);
     this.addPart({
@@ -381,7 +398,7 @@ export class Excavator extends Machine {
       labelKey: 'boom',
       body: boom,
       mesh: boomMesh,
-      materials: [boomMat, boomDark],
+      materials: [boomMat, boomDark, hoseMat],
     });
 
     this.boomJoint = this.physics.createJoint(
@@ -420,13 +437,15 @@ export class Excavator extends Machine {
     );
     const armMesh = new THREE.Group();
     place(meshBox(0.48, 0.52, 2.6, 0.1, boomMat), armMesh, 0, 0, 0);
+    hose(armMesh, 0.1, 0.38, -1.28, 1.28, 0.06);
+    hose(armMesh, -0.1, 0.38, -1.28, 1.28, 0.05);
     place(meshBox(0.26, 0.26, 0.4, 0.05, boomDark), armMesh, 0, 0, -1.2);
     this.addPart({
       id: 'arm',
       labelKey: 'arm',
       body: arm,
       mesh: armMesh,
-      materials: [boomMat, boomDark],
+      materials: [boomMat, boomDark, hoseMat],
     });
 
     this.armJoint = this.physics.createJoint(
