@@ -1,0 +1,27 @@
+{
+  "name": "obra-torta",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check:physics": "rolldown scripts/physics-check.ts --format esm --platform node -o .tmp/physics-check.mjs && node .tmp/physics-check.mjs",
+    "check:ui": "rolldown scripts/ui-smoke.ts --format esm --platform node --external jsdom -o .tmp/ui-smoke.mjs && node .tmp/ui-smoke.mjs",
+    "check:i18n": "rolldown scripts/i18n-check.ts --format esm --platform node -o .tmp/i18n-check.mjs && node .tmp/i18n-check.mjs",
+    "check": "npm run check:i18n && npm run check:world && npm run check:ui && npm run check:physics && npm run check:earth && npm run check:operacao",
+    "check:world": "rolldown scripts/world-smoke.ts --format esm --platform node -o .tmp/world-smoke.mjs && node .tmp/world-smoke.mjs",
+    "check:earth": "rolldown scripts/earth-check.ts --format esm --platform node -o .tmp/earth-check.mjs && node .tmp/earth-check.mjs",
+    "check:operacao": "rolldown scripts/operacao-check.ts --format esm --platform node --external jsdom -o .tmp/operacao-check.mjs && node .tmp/operacao-check.mjs",
+    "bench:terra": "rolldown scripts/terra-bancada.ts --format esm --platform node -o .tmp/terra-bancada.mjs && node .tmp/terra-bancada.mjs"
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@types/three": "^0.187.0",
+    "jsdom": "^31.2.0",
+    "three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
