@@ -530,9 +530,9 @@ function drawFish3D(ctx, fr, env, cam, fish, pal) {
   const depth = fish.depth || 1.2;
   const len = fish.len || 0.9;
   const bend = fish.bend || 0;
-  const wob = Math.sin(env.t * fish.speed * 6 + fish.ph);
+  const jumpY = fish.jump ? Math.sin(Math.PI * fish.jump) * 0.85 : 0;
   drawMesh(fr, fish.mesh, {
-    x: fish.x, y: -depth + Math.sin(env.t * 1.3 + fish.ph) * 0.06, z: fish.z, ry: fish.head, s: len,
+    x: fish.x, y: -depth + jumpY + Math.sin(env.t * 1.3 + fish.ph) * 0.06, z: fish.z, ry: fish.head, s: len,
   }, {
     color: fish.color,
     warp: (p) => {
@@ -675,6 +675,7 @@ export function drawWorld(ctx, env) {
   ctx.fillStyle = pal.waterMid;
   ctx.fillRect(0, horizon, W, H - horizon);
   ctx.restore();
+  drawSurfaceLife(ctx, env, cam, pal);
 
   // ilhas, píer, juncos
   for (const isl of (skip('islands') ? [] : scenery.islands)) {
@@ -808,5 +809,43 @@ function drawReflections(ctx, env, cam, horizon) {
   ctx.rect(0, horizon, env.W, env.H - horizon);
   ctx.clip();
   flush(ctx, fr);
+  ctx.restore();
+}
+
+/* ---------- superfície viva: ondas dos peixes e brilho do cardume ---------- */
+function drawSurfaceLife(ctx, env, cam, pal) {
+  const list = env.fish3d || [];
+  ctx.save();
+  // cardumes: mancha clara na água
+  for (const s of (env.schools || [])) {
+    const p = project(cam, s.x, 0.01, s.z);
+    if (!p) continue;
+    const r = s.r * p.s;
+    if (r < 3) continue;
+    const g = rgrad(ctx, p.x, p.y, r, [
+      [0, rgba(pal.waterShallow, 0.16)], [0.6, rgba(pal.waterShallow, 0.07)], [1, rgba(pal.waterShallow, 0)],
+    ], p.x, p.y);
+    ctx.save();
+    ctx.globalAlpha = 0.8;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, r, r * 0.38, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  // anéis dos peixes que subiram
+  for (const f of list) {
+    if (!f.ring || f.ring <= 0) continue;
+    const p = project(cam, f.x, 0.02, f.z);
+    if (!p) continue;
+    const t = 1 - f.ring;
+    const rad = (0.45 + t * 2.6) * p.s;
+    ctx.globalAlpha = f.ring * 0.42;
+    ctx.strokeStyle = 'rgba(240,255,250,0.85)';
+    ctx.lineWidth = Math.max(0.8, 1.6 * (p.s / 160));
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, rad, rad * 0.36, 0, 0, TAU);
+    ctx.stroke();
+  }
   ctx.restore();
 }

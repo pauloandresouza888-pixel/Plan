@@ -44,12 +44,14 @@ function shoot({
   const life = new LakeLife3D();
   life.reset();
   for (let i = 0; i < 90; i++) life.update(1 / 60, { boat: b });
+  for (const f of life.fish) { if (Math.random() < 0.35) { f.ring = 0.55 + Math.random() * 0.4; } }
+  if (life.fish[0]) { life.fish[0].jump = 0.45; life.fish[0].depth = 0.5; life.fish[0].x = boat.x + 6; life.fish[0].z = boat.z + 9; }
 
   const pal = paletteAt(hour);
   const env = {
     W, H, waterY: view.waterY, scale: view.scale, charX: view.charX, deckY: view.deckY,
     view, pal, t: 8.2, hour, scenery, sim, lantern: G.unlocks.lantern, boat: b,
-    fish3d: fishOn ? life.fish : [], fx: { draw() {} }, camOpts,
+    fish3d: fishOn ? life.fish : [], schools: life.schools, fx: { draw() {} }, camOpts,
   };
   ctx.fillStyle = pal.skyTop;
   ctx.fillRect(0, 0, W, H);

@@ -484,3 +484,10 @@ svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 
 .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:50;transition:opacity .18s ease;}
 .flash.on{opacity:.72;}
+
+/* mapa do lago */
+#mapCanvas{
+  display:block;width:100%;height:auto;border-radius:16px;
+  background:#0d2130;box-shadow:inset 0 0 0 1px rgba(255,248,236,.08);
+  margin:2px 0 8px;
+}

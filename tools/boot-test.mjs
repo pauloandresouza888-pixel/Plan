@@ -229,6 +229,17 @@ R.boat.x = 120; R.boat.z = 40; step(3);
 assert(R.G.equipped.spot === 'boat', 'em águas abertas: ' + R.G.equipped.spot);
 console.log('  navegou ' + moved.toFixed(1) + ' m em 2,5 s · lugar agora: ' + R.G.equipped.spot);
 
+/* 12) mapa do lago */
+$('btnMenu').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+$('btnMap').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+step(2);
+assert(!$('modalMap').classList.contains('hidden'), 'modal do mapa abriu');
+assert(/Você está em/.test($('mapCaption').textContent), 'legenda do mapa: ' + $('mapCaption').textContent);
+assert($('mapCaption').textContent.includes('águas abertas'), 'mapa mostra o lugar: ' + $('mapCaption').textContent);
+$('modalMap').querySelector('.close').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+step(2);
+assert($('modalMap').classList.contains('hidden'), 'mapa fechou');
+
 assert(errors.length === 0, 'erros de runtime: ' + errors.map(String).join(' | '));
 
 console.log('OK BOOT');

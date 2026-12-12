@@ -6,6 +6,8 @@ Remanso é um jogo de pesca indie para navegador, agora em **2,5D**: os modelos 
 
 ![Amanhecer no píer](screenshots/3d-01-manha.png)
 
+![O mapa do lago](screenshots/mapa.png)
+
 ## Jogar
 
 ```bash
@@ -18,7 +20,7 @@ Abre no navegador, sem instalar nada. No celular, gire para a horizontal.
 
 | Momento | O que fazer |
 | --- | --- |
-| Navegar | **Arraste a tela** (ou setas/WASD no desktop) para remar e virar. O barco desliza pelo lago |
+| Navegar | **Arraste a tela** (ou setas/WASD no desktop) para remar e virar. O barco desliza, o casco bate na água e o som acompanha a velocidade |
 | Arremessar | **Segure o botão** para carregar a força e **solte** onde quiser que a boia caia |
 | Esperar | A boia balança, os peixes passam lá embaixo. Quando ela afunda… |
 | Fisgar | **Toque** rápido — a janela é generosa |
@@ -30,11 +32,13 @@ Ninguém perde nada: se a linha arrebentar, o peixe vai embora, você respira e 
 ## O lago
 
 - **~840 m de diâmetro** de água para percorrer: píer, ilhas com pinheiros, banco de juncos, águas abertas. A posição onde você para muda os peixes que aparecem.
+- **Cardumes visíveis**: manchas claras na água, peixes que sobem, deixam anéis e pulam. Arremessar em cima de um cardume dá sorte naquele arremesso.
+- **Mapa do lago** no menu: ilhas, píer, cardumes e onde você está — com escala e norte.
 - **18 espécies** com horário, profundidade e isca preferida: de lambari a pirarucu, incluindo um peixe-fantasma que só aparece de madrugada.
 - **Loja** com 4 varas, 3 linhas, 5 iscas, 3 lugares e uma lanterna para pescar de noite.
 - **Diário** que preenche sozinho: silhueta, recorde, peso, hora e isca de cada captura.
 - **Ciclo de dia** de ~8 minutos: paleta, sombras, reflexo, estrelas, lua e vaga-lumes mudam junto.
-- **Som procedural**: pads, água, linha cantando, fisgada. Tudo sintetizado, zero arquivos.
+- **Som procedural**: pads, água, remada, casco, linha cantando, fisgada. Tudo sintetizado, zero arquivos.
 
 ## 2,5D de verdade (e a câmera clássica)
 
@@ -62,7 +66,8 @@ remanso/
     scene3d.js    mundo 2,5D: céu, serras, água, ilhas, barco, pescador, linha
     scene.js      cena clássica 2D (alternativa no menu)
     sail.js       física do barco, leme, colisão com ilhas, lugares do lago
-    life3d.js     cardumes 3D que nadam em volta do barco
+    life3d.js     cardumes 3D, peixes que sobem, anéis e pulos na superfície
+    map.js        desenho do mapa do lago (ilhas, píer, cardumes, barco)
     sim.js        máquina de estados da pescaria (carga, voo, espera, fisga, briga)
     species.js    tabela de peixes, raridade, tamanhos, rolagem de captura
     gear.js       varas, linhas, iscas, lugares e stats derivados
@@ -88,7 +93,7 @@ tools/
 ```bash
 node tools/smoke.mjs        # lógica, 18 espécies, ciclo completo
 node tools/ui-test.mjs      # DOM, loja, diário, cartão, botões
-node tools/boot-test.mjs    # partida real, incluindo navegar com arrasto
+node tools/boot-test.mjs    # partida real: navegar, pescar, vender, mapa e save
 node tools/balance.mjs      # curva de dificuldade (--sloppy para o desatento)
 ```
 

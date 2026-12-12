@@ -110,9 +110,9 @@ export function boatMesh(o = {}) {
   }
   for (let i = 0; i < secs.length - 1; i++) {
     const a = i * 6, b = (i + 1) * 6;
-    faces.push([a, a + 2, b + 2, b]); tint.push('#c08a56');        // casco E
+    faces.push([a, a + 2, b + 2, b]); tint.push(i % 2 ? '#c08a56' : '#b8834f');        // casco E
     faces.push([a + 3, a + 5, b + 5, b + 3]); tint.push('#9a6a3d'); // fundo
-    faces.push([a + 1, b + 1, b + 3, a + 3]); tint.push('#b8834f'); // casco D
+    faces.push([a + 1, b + 1, b + 3, a + 3]); tint.push(i % 2 ? '#b07c49' : '#c08a56'); // casco D
     faces.push([a + 4, b + 4, b + 5, a + 5]); tint.push('#7a5230'); // fundo (centro)
   }
   // popa

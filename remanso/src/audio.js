@@ -23,6 +23,9 @@ export class AudioEngine {
     this.tBird = 1.5;
     this.tCricket = 1;
     this.lastReel = 0;
+    this.hullGain = null;
+    this.hullFilter = null;
+    this.hullLevel = 0;
     this.env = { dayness: 1, nightness: 0 };
     this.waterGain = null;
   }
@@ -59,6 +62,7 @@ export class AudioEngine {
 
       this.noiseBuf = this.makeNoise(2.2);
       this.buildWater();
+      this.buildHull();
       this.tChord = ctx.currentTime + 0.05;
       this.started = true;
       return true;
@@ -124,6 +128,38 @@ export class AudioEngine {
     src.start();
     lfo.start();
     this.waterGain = g;
+  }
+
+  /* água batendo no casco: uma camada contínua que cresce com a velocidade */
+  buildHull() {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    src.playbackRate.value = 0.85;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 340;
+    lp.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.master);
+    src.start();
+    this.hullGain = g;
+    this.hullFilter = lp;
+  }
+
+  /* 0..1 conforme o barco acelera */
+  setHull(level, speed = 0) {
+    if (!this.ok || !this.hullGain) return;
+    const t = this.ctx.currentTime;
+    this.hullLevel = clamp(level, 0, 1);
+    this.hullGain.gain.setTargetAtTime(this.hullLevel * 0.1, t, 0.18);
+    if (this.hullFilter) {
+      this.hullFilter.frequency.setTargetAtTime(260 + this.hullLevel * 520 + speed * 40, t, 0.2);
+    }
   }
 
   setMuted(m) {
@@ -385,6 +421,16 @@ export class AudioEngine {
       case 'error':
         this.tone({ freq: 220, to: 150, type: 'square', dur: 0.16, gain: 0.035, verb: 0.1 });
         break;
+      case 'row': {
+        // remo entrando na água + madeira do barco
+        this.noise({ dur: 0.36, gain: 0.07, type: 'lowpass', freq: 900, to: 320, verb: 0.28 });
+        this.tone({ freq: 118, to: 92, type: 'triangle', dur: 0.22, gain: 0.035, verb: 0.2 });
+        break;
+      }
+      case 'dip': {
+        this.noise({ dur: 0.22, gain: 0.045, type: 'bandpass', freq: rand(900, 1400), to: 480, q: 1.1, verb: 0.3 });
+        break;
+      }
       case 'ui':
         this.tone({ freq: 760, type: 'sine', dur: 0.06, gain: 0.035, verb: 0.15 });
         break;

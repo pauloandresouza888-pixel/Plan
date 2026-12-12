@@ -11,6 +11,7 @@ import {
   computeView as view2d, buildScenery as scenery2d, drawWorld as world2d,
 } from './scene.js';
 import { Boat, spotAt, dragToInput } from './sail.js';
+import { drawMap } from './map.js';
 import { LakeLife3D } from './life3d.js';
 import { FishingSim } from './sim.js';
 import { FX } from './fx.js';
@@ -30,13 +31,16 @@ audio.muted = !!G.settings.muted;
 const fx = new FX();
 const life = new LakeLife();
 const life3d = new LakeLife3D();
-life3d.reset();
 
 const is3d = () => G.settings.camera !== 'classic';
 const boat = new Boat(G.boat);
 boat.load(G.boat);
+life3d.reset(boat);
 
 const sailInput = { steer: 0, throttle: 0 };
+let rowT = 0;
+let pressedSchoolHint = false;
+let lastJumpSfx = 0;
 let dragging = false;
 let dragX = 0;
 let dragY = 0;
@@ -128,7 +132,16 @@ const ui = new UI(G, audio, {
   onPress: () => {
     audio.init();
     if (!started) return;
-    if (is3d() && sim.state === 'idle') boat.speed *= 0.12;
+    if (is3d() && sim.state === 'idle') {
+      boat.speed *= 0.12;
+      // arremessar em cima de um cardume dá sorte
+      const dSchool = life3d.schoolNear(boat.x, boat.z);
+      sim.luckBonus = dSchool < 13 ? 0.08 : 0;
+      if (dSchool < 13 && !pressedSchoolHint) {
+        pressedSchoolHint = true;
+        ui.toast('Cardume por perto — boa hora', 'teal', '🐟');
+      }
+    }
     sim.press(view);
   },
   onRelease: () => {
@@ -149,12 +162,18 @@ const ui = new UI(G, audio, {
     audio.setMuted(G.settings.muted);
     saveState(G, true);
   },
+  onMap: (mctx, MW, MH) => drawMap(mctx, MW, MH, {
+    scenery, boat, schools: life3d.schools, day: G.day,
+    spot: spotName(G.equipped.spot),
+    captionEl: document.getElementById('mapCaption'),
+  }),
   onCamera: () => {
     G.settings.camera = is3d() ? 'classic' : '25d';
     view = buildView(view.W, view.H);
     scenery = buildSceneryFor(view);
     fx.reset(view.W, view.H, view.waterY);
     life.reset(view.W, view.H, view.waterY);
+    life3d.reset(boat);
     saveState(G, true);
     ui.toast(is3d() ? 'Câmera 2,5D: navegue pelo lago' : 'Câmera clássica de lado', 'teal', '🎥');
     handleOrientation();
@@ -289,6 +308,19 @@ function update(dt) {
     }
     boat.update(dt, inp, scenery);
     if (is3d()) {
+      // som do casco e das remadas
+      const sp = boat.speed;
+      audio.setHull(clamp(boat.throttle * 0.45 + sp / 5.2 * 0.8, 0, 1), sp);
+      if (sailing && sp > 0.35) {
+        rowT -= dt;
+        if (rowT <= 0) {
+          audio.sfx('row');
+          setTimeout(() => audio.sfx('dip'), 150);
+          rowT = clamp(1.2 - sp * 0.1, 0.55, 1.15);
+        }
+      } else {
+        rowT = 0.2;
+      }
       const spot = spotAt(boat.x, boat.z, scenery);
       if (spot !== G.equipped.spot && sim.state === 'idle') {
         G.equipped.spot = spot;
@@ -298,14 +330,31 @@ function update(dt) {
     sim.update(dt, view);
   } else if (is3d()) {
     boat.update(dt, { steer: 0, throttle: 0 }, scenery);
+    audio.setHull(0, boat.speed);
   }
-  if (is3d()) life3d.update(dt, { boat });
+  if (is3d()) {
+    life3d.update(dt, { boat });
+    const evs = life3d.takeEvents();
+    if (evs) {
+      const now = performance.now();
+      for (const e of evs) {
+        const d = Math.hypot(e.x - boat.x, e.z - boat.z);
+        if (d < 34 && now - lastJumpSfx > 320) {
+          lastJumpSfx = now;
+          audio.sfx(e.type === 'splash' ? 'splashSmall' : 'nibble');
+          break;
+        }
+      }
+    }
+  } else {
+    life3d.update(dt, { boat });
+  }
 
   const env = {
     W: view.W, H: view.H, waterY: view.waterY, scale: view.scale,
     charX: view.charX, deckY: view.deckY, view, pal, t: performance.now() / 1000,
     hour: G.hour, scenery, sim, fx, life, lantern: !!G.unlocks.lantern,
-    boat, fish3d: life3d.fish,
+    boat, fish3d: life3d.fish, schools: life3d.schools,
   };
   fx.update(dt, env);
   life.update(dt, env);

@@ -207,7 +207,7 @@ export class FishingSim {
     const t = this.target;
     if (!t) { this.reelIn('empty'); return; }
     const st = this._stats();
-    const result = buildCatch(t.def, { luck: this.G.luck + st.rareBonus, bigBonus: st.bigBonus });
+    const result = buildCatch(t.def, { luck: this.G.luck + st.rareBonus + (this.luckBonus || 0), bigBonus: st.bigBonus });
     this.catchItem = result;
     const diff = t.def.junk ? 0.1 : clamp((t.def.diff || 0.3) + (result.len / Math.max(1, t.def.len[1])) * 0.08, 0.08, 1);
     this.fight = {

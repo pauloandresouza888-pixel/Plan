@@ -6,7 +6,7 @@ import { drawFish, drawJunk } from './fishart.js';
 import { caughtCount } from './state.js';
 
 const $ = (id) => document.getElementById(id);
-const MODALS = ['modalJournal', 'modalShop', 'modalMenu', 'modalHowTo', 'modalCatch'];
+const MODALS = ['modalJournal', 'modalShop', 'modalMenu', 'modalHowTo', 'modalMap', 'modalCatch'];
 
 export class UI {
   constructor(G, audio, api = {}) {
@@ -75,6 +75,7 @@ export class UI {
     });
     document.getElementById('btnSound').addEventListener('click', () => this.toggleSound());
     document.getElementById('btnHowTo').addEventListener('click', () => this.openModal('modalHowTo'));
+    document.getElementById('btnMap').addEventListener('click', () => this.openMap());
     document.getElementById('btnToggleSound').addEventListener('click', () => this.toggleSound());
     document.getElementById('btnCamera').addEventListener('click', () => {
       this.api.onCamera?.();
@@ -175,6 +176,14 @@ export class UI {
   showStart() { this.el.start.style.display = 'flex'; }
   hideStart() { this.el.start.style.display = 'none'; }
   showRotate() { this.el.rotate.classList.add('show'); }
+  openMap() {
+    this.openModal('modalMap');
+    const cv = document.getElementById('mapCanvas');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    if (ctx) this.api.onMap?.(ctx, cv.width, cv.height);
+  }
+
   updateCameraLabel() {
     if (!this.el.menuCamera) return;
     this.el.menuCamera.textContent = this.G.settings.camera === 'classic' ? 'Câmera clássica' : 'Câmera 2,5D';

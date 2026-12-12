@@ -174,6 +174,7 @@
         </button>
       </header>
       <div class="menu-list">
+        <button class="btn ghost wide-btn" id="btnMap">Ver o mapa do lago</button>
         <button class="btn ghost wide-btn" id="btnHowTo">Como pescar</button>
         <button class="btn ghost wide-btn" id="btnToggleSound"><span id="menuSoundLabel">Som ligado</span></button>
         <button class="btn ghost wide-btn" id="btnCamera"><span id="menuCameraLabel">Câmera 2,5D</span></button>
@@ -181,6 +182,23 @@
         <button class="btn ghost wide-btn danger" id="btnReset">Recomeçar do zero</button>
       </div>
       <p class="micro dim center">Remanso · feito com carinho para o seu intervalo.<br/>O progresso fica salvo neste aparelho.</p>
+    </div>
+  </div>
+
+  <!-- MAPA -->
+  <div class="modal hidden" id="modalMap">
+    <div class="panel narrow">
+      <header class="panel-head">
+        <div>
+          <h2>O lago</h2>
+          <p class="muted" id="mapCaption">Você está aqui.</p>
+        </div>
+        <button class="close" data-close aria-label="Fechar">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <canvas id="mapCanvas" width="560" height="330"></canvas>
+      <p class="micro dim center">Arraste na tela para navegar. Cada canto do lago tem seus peixes.</p>
     </div>
   </div>
 
