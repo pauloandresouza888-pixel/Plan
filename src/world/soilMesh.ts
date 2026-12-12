@@ -306,9 +306,18 @@ export class SoilMesher {
           if (n === 0) continue;
           const cell = ((k + 1) * this.cellsY + (j + 1)) * this.cellsX + (i + 1);
           cellVertex[cell] = vertexCount;
-          vx[vertexCount] = originX + (i + px / n) * cs;
-          vy[vertexCount] = originY + (j + py / n) * cs;
-          vz[vertexCount] = originZ + (k + pz / n) * cs;
+          // O vértice fica **dentro** da célula, nunca no canto: dois vértices
+          // vizinhos que caíam no mesmo canto (pico de um voxel no topo do
+          // monte) coincidiam, o quad virava triângulo de área zero, era
+          // descartado, e sobrava um buraco de céu no meio do monte (visto na
+          // bancada de imagem). A folga de 6 % da célula (1,5 cm) é invisível e
+          // garante vértices distintos.
+          const fxv = Math.min(0.94, Math.max(0.06, px / n));
+          const fyv = Math.min(0.94, Math.max(0.06, py / n));
+          const fzv = Math.min(0.94, Math.max(0.06, pz / n));
+          vx[vertexCount] = originX + (i + fxv) * cs;
+          vy[vertexCount] = originY + (j + fyv) * cs;
+          vz[vertexCount] = originZ + (k + fzv) * cs;
           vertexCount++;
         }
       }

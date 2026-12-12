@@ -25,6 +25,7 @@ import { RAPIER, Physics } from '../src/physics/physics';
 import { Terrain } from '../src/world/terrain';
 import { SoilSystem } from '../src/world/soil';
 import { SoilField } from '../src/world/soilField';
+import { SoilMesher } from '../src/world/soilMesh';
 import { Excavator } from '../src/machines/excavator';
 import { DieselEngine } from '../src/machines/dieselEngine';
 import { createMachineState } from '../src/core/gameState';
@@ -613,6 +614,67 @@ console.log('\n=== 7. SEM NaN E 9. PERDA ZERO ===');
 }
 
 // ---------------------------------------------------------------- limites
+// ---------------------------------------------------------------- malha
+console.log('\n=== MALHA: SEM BURACO DE CÉU ===');
+{
+  // A malha é fechada? Conta arestas usadas por **um** triângulo só, por
+  // posição (não por índice: cada chunk tem os seus vértices). Fundo e borda da
+  // área ficam de fora — ali não há tampa de propósito.
+  const field = new SoilField({
+    areaSize: 12,
+    cellSize: SOIL_CONFIG.cellSize,
+    depthCells: SOIL_CONFIG.depthCells,
+    originY: SOIL_CONFIG.originY,
+  });
+  field.fillFromHeight((x, z) => 0.25 + Math.max(0, 0.9 - Math.hypot(x, z) * 0.45));
+  const mesher = new SoilMesher(field);
+  const buffers = { positions: [] as number[], normals: [] as number[], colors: [] as number[], uvs: [] as number[], indices: [] as number[] };
+  const positions: number[] = [];
+  const uses = new Map<string, number>();
+  let triangles = 0;
+  const key = (v: number): string =>
+    `${Math.round(positions[v * 3] * 1000)}_${Math.round(positions[v * 3 + 1] * 1000)}_${Math.round(positions[v * 3 + 2] * 1000)}`;
+  for (let c = 0; c < field.chunkCount; c++) {
+    for (const key of Object.keys(buffers) as Array<keyof typeof buffers>) buffers[key].length = 0;
+    if (!mesher.build(c, buffers)) continue;
+    const base = positions.length / 3;
+    positions.push(...buffers.positions);
+    triangles += buffers.indices.length / 3;
+    for (let t = 0; t < buffers.indices.length; t += 3) {
+      const tri = [buffers.indices[t] + base, buffers.indices[t + 1] + base, buffers.indices[t + 2] + base];
+      for (let e = 0; e < 3; e++) {
+        const a = key(tri[e]);
+        const b = key(tri[(e + 1) % 3]);
+        const edge = a < b ? `${a}|${b}` : `${b}|${a}`;
+        uses.set(edge, (uses.get(edge) ?? 0) + 1);
+      }
+    }
+  }
+  const bottom = field.originY + 0.01;
+  let open = 0;
+  const where: string[] = [];
+  for (const [edge, n] of uses) {
+    if (n !== 1) continue;
+    const [pa, pb] = edge.split('|');
+    const ya = Number(pa.split('_')[1]) / 1000;
+    const yb = Number(pb.split('_')[1]) / 1000;
+    if (ya <= bottom && yb <= bottom) continue;
+    const limit = field.areaSize / 2 - 0.6;
+    const edgesOfArea = [pa, pb].some((p) => {
+      const [px, , pz] = p.split('_').map((v) => Number(v) / 1000);
+      return Math.abs(px) > limit || Math.abs(pz) > limit;
+    });
+    if (edgesOfArea) continue;
+    open++;
+    if (where.length < 4) where.push(edge);
+  }
+  check(
+    'Malha da terra é fechada (sem buraco de céu)',
+    open === 0,
+    `${triangles} triângulos · ${open} arestas de borda no interior${open ? ' → ' + where.join(' ') : ''}`,
+  );
+}
+
 console.log('\n=== LIMITES DO MAPA ===');
 {
   const field = main.soil.field;

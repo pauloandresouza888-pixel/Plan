@@ -167,7 +167,12 @@ export class Excavator extends Machine {
     const base = this.physics.createBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(x, gy + BASE_CENTER_Y, z)
-        .setAngularDamping(0.9)
+        // Amortecimento angular alto de propósito: é o que faz a esteira
+        // **resistir ao giro**. Com 0,9, o torque de reação da torre girando
+        // (150 quadros de slew) arrastava a base 4,7° — numa máquina de verdade
+        // a sapata no chão segura isso. Ver teste "giro da torre não redefine a
+        // direção das esteiras".
+        .setAngularDamping(3.5)
         .setLinearDamping(0.2),
     );
     this.base = base;

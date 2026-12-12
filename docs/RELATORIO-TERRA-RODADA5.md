@@ -205,6 +205,33 @@ Números da rodada: `npm run check` **141 testes, 0 falhas**; `check:earth`
 8,14 m, despeja 16 → 0, volume 4 215,188 m³ invariante, perdas 0,00 m³;
 `check:operacao` sem junta rompida, esteira marcando 171 células.
 
+## 3g. Rodada 9: buraco de céu na malha e esteira que resiste ao giro
+
+**1. Buraco de céu no monte — encontrado e fechado.** A imagem de bancada
+mostrava 2–5 triângulos de céu no meio do terreno. Medi a malha por **aresta de
+borda** (aresta usada por um triângulo só, contada por **posição**, porque cada
+chunk tem os seus vértices): 24 arestas abertas no interior de um campo de
+40 × 40 m, todas no topo do monte.
+
+Causa: no topo de um pico de um voxel, dois vértices vizinhos caíam no mesmo
+canto da célula, o quad virava triângulo de **área zero**, era descartado, e
+sobrava um losango de céu. Conserto: o vértice do surface nets agora fica
+**dentro** da célula (folga de 6 %, 1,5 cm) — vértices vizinhos nunca coincidem.
+Arestas abertas no interior: **24 → 0**; a contagem de "frestas" da imagem:
+**2 → 0**. Teste novo no `check:earth`: *malha da terra é fechada* (5.802
+triângulos, 0 arestas de borda no interior).
+
+**2. A esteira agora resiste ao giro.** O teste "giro da torre não redefine a
+direção das esteiras" estava no limite: girar a torre 148° arrastava a base
+**4,7°** (o torque de reação vencia o atrito, μ = 0,10 de propósito para a
+tração das esteiras mandar no movimento). Numa máquina de verdade a sapata no
+chão segura isso. Subi o amortecimento angular do chassi de 0,9 para 3,5:
+deriva **4,7° → 1,9°**, e a curva segue (59° em 2,5 s com drive 1 / steer 0,8).
+
+Números: `npm run check` **142 testes, 0 falhas**; `check:earth` 1,270 m³
+escavados, 59 grãos (0,33 m³) na concha, despeja 47 → 0, volume 4 215,188 m³
+invariante, malha fechada.
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
@@ -215,8 +242,6 @@ Números da rodada: `npm run check` **141 testes, 0 falhas**; `check:earth`
 - **Monte/pilha**: a forma vem do material físico (grãos e torrões), sem arte
   dedicada de pilha. Com a resistência ao rolamento o monte já sai em 22–24°,
   mas terra solta real fica em 30–35°: falta **coesão** (o solver não tem).
-- **Buracos na malha**: a bancada de imagem mostra 2–5 triângulos de céu no meio
-  do monte (fresta de superfície, não de emenda de chunk). É o próximo alvo.
 - **A concha se enterra em 1 de 3 sementes** da bancada (esforço 784 %, 0/5
   ciclos cortando): o gesto roteirizado desce até morder e, se pegar terra
   solta, afunda em vez de cortar.

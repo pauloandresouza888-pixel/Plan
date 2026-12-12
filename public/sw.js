@@ -9,7 +9,7 @@
  *
  * Não guarda nada de terceiros, não intercepta POST e não mexe em outros hosts.
  */
-const CACHE = 'obra-torta-v8';
+const CACHE = 'obra-torta-v9';
 // Tudo relativo ao escopo de registro: na raiz (`/`) ou numa subpasta do GitHub
 // Pages (`/Plan/`) o mesmo arquivo serve.
 const SCOPE = self.registration.scope;
