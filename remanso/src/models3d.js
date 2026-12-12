@@ -110,10 +110,10 @@ export function boatMesh(o = {}) {
   }
   for (let i = 0; i < secs.length - 1; i++) {
     const a = i * 6, b = (i + 1) * 6;
-    faces.push([a, a + 2, b + 2, b]); tint.push('#a9723f');        // casco E
-    faces.push([a + 3, a + 5, b + 5, b + 3]); tint.push('#8c5c33'); // fundo
-    faces.push([a + 1, b + 1, b + 3, a + 3]); tint.push('#b9834c'); // casco D
-    faces.push([a + 4, b + 4, b + 5, a + 5]); tint.push('#6d4a2b'); // fundo (centro)
+    faces.push([a, a + 2, b + 2, b]); tint.push('#c08a56');        // casco E
+    faces.push([a + 3, a + 5, b + 5, b + 3]); tint.push('#9a6a3d'); // fundo
+    faces.push([a + 1, b + 1, b + 3, a + 3]); tint.push('#b8834f'); // casco D
+    faces.push([a + 4, b + 4, b + 5, a + 5]); tint.push('#7a5230'); // fundo (centro)
   }
   // popa
   const L = (secs.length - 1) * 6;
@@ -138,14 +138,14 @@ export function boatInsideMesh(secs) {
     // lateral interna
     const i0 = P([-a.w * 0.9, ya, a.z]), i1 = P([a.w * 0.9, ya, a.z]);
     const i2 = P([b.w * 0.9, yb, b.z]), i3 = P([-b.w * 0.9, yb, b.z]);
-    faces.push([r3, i3, i2, r2]); tint.push('#b98a58');
-    faces.push([r1, i1, i0, r0]); tint.push('#b98a58');
+    faces.push([r3, i3, i2, r2]); tint.push('#d7b184');
+    faces.push([r1, i1, i0, r0]); tint.push('#d7b184');
     // fundo interno
     const f0 = P([-a.w * 0.3, fa, a.z]), f1 = P([a.w * 0.3, fa, a.z]);
     const f2 = P([b.w * 0.3, fb, b.z]), f3 = P([-b.w * 0.3, fb, b.z]);
-    faces.push([i3, i2, f2, f3]); tint.push('#8a5f3b');
-    faces.push([i0, f0, f1, i1]); tint.push('#8a5f3b');
-    faces.push([f3, f2, f1, f0]); tint.push('#6d4a2b');
+    faces.push([i3, i2, f2, f3]); tint.push('#9a6c42');
+    faces.push([i0, f0, f1, i1]); tint.push('#9a6c42');
+    faces.push([f3, f2, f1, f0]); tint.push('#7c5533');
   }
   // faces viradas para dentro (o interior do barco é visto por dentro)
   return { verts: v, faces: faces.map((f) => f.slice().reverse()), faceTint: tint };

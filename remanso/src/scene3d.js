@@ -475,8 +475,9 @@ function drawBoat(ctx, fr, env, cam, boat, pal) {
   ctx.beginPath();
   ctx.rect(0, 0, cam.W, wlY + 2);
   ctx.clip();
-  drawMesh(fr, boatModel.mesh, xf, { color: '#b9834c', tintSolid: true });
-  if (!env.noInside) drawMesh(fr, boatInside, xf, { color: '#c9a374', tintSolid: true });
+  const dbg = env.debugColors;
+  drawMesh(fr, boatModel.mesh, xf, dbg ? { color: '#d02020' } : { color: '#b9834c', tintSolid: true });
+  if (!env.noInside) drawMesh(fr, boatInside, xf, dbg ? { color: '#20c040' } : { color: '#c9a374', tintSolid: true });
 
   // banco
   const bw = toWorld(0, 0.5);
