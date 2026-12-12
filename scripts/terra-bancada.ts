@@ -45,6 +45,17 @@ const densityOverride = process.env.TERRA_DENSIDADE ? Number(process.env.TERRA_D
 if (densityOverride && Number.isFinite(densityOverride)) {
   Object.assign(SOIL_CONFIG, { grainDensity: densityOverride });
 }
+// Comparação controlada de física sem editar o config:
+//   TERRA_OVERRIDE='{"angularDamping":2.5,"friction":0.5}' npm run bench:terra
+// Só vale para esta execução — serve para escolher número, não para o jogo.
+const rawOverride = process.env.TERRA_OVERRIDE;
+if (rawOverride) {
+  const patch = JSON.parse(rawOverride) as Record<string, number>;
+  Object.assign(SOIL_CONFIG, patch);
+  console.log(`[override] ${rawOverride}`);
+}
+// Só o monte (a/a2): iteração rápida de física; pula (b), (c) e (d).
+const monteOnly = process.env.TERRA_MONTE_ONLY === '1';
 const quality = resolveQuality('low', true);
 const focus = new THREE.Vector3(0, 1, 0);
 const json = process.argv.includes('--json');
@@ -101,6 +112,7 @@ async function makeWorld(seed: number, withExcavator: boolean): Promise<World> {
       physics.step();
       if (excavator) excavator.postStep(DT);
       soil.update(DT, focus, excavator ? excavator.digTools : []);
+      if (excavator) excavator.soilOnTeeth(soil.stats.dugStep, DT);
       if (excavator) excavator.syncVisuals(DT);
     }
   };
@@ -296,66 +308,120 @@ function stillInside(ex: Excavator, soil: SoilSystem, marked: Set<unknown>): num
 }
 
 // ------------------------------------------------------------------- (a) monte
-{
-  const world = await makeWorld(21, false);
-  world.step(30);
-  const v0 = world.soil.volume();
-  const base = thicknessMap(world, 0, 0, 2.6);
-  const poured = pour(world, 2.0, 0, 0, 2.0, 777);
-  world.step(90);
-
-  world.step(510);
-  const shape = pileShape(base, thicknessMap(world, 0, 0, 2.6));
-  const v1 = world.soil.volume();
-  const err = Math.abs(v1.total - v0.total - poured.volume);
-  out.monte = { ...shape, graos: poured.created, volume: poured.volume, erroVolume: err, erroRelativo: err / poured.volume };
-
-  // Exporta a superfície do monte para a bancada de imagem (`_render-malha`).
-  {
-    const grid: number[] = [];
-    const extent = 3.2;
-    const steps = 64;
-    for (let j = 0; j <= steps; j++) {
-      for (let i = 0; i <= steps; i++) {
-        const x = -extent + (2 * extent * i) / steps;
-        const z = -extent + (2 * extent * j) / steps;
-        grid.push(Number(world.soil.field.surfaceY(x, z).toFixed(3)));
-      }
+/**
+ * Mede o monte 3 vezes (sementes diferentes) e devolve a mediana.
+ *
+ * Uma rodada só não serve: a altura é quantizada em voxels de 0,25 m e o
+ * `surfaceY` pega o ponto mais alto, então o mesmo despejo dá 0,50 ou 0,75 m
+ * dependendo de onde o último grão assentou. Com três sementes a mediana fica
+ * estável e o relatório pode dizer a faixa (mín–máx) em vez de um número
+ * escolhido a dedo.
+ */
+async function measurePile(drop: number, seeds: number[], exportGrid: boolean) {
+  const shapes: { radius: number; height: number; angle: number; samples: number }[] = [];
+  let first: { created: number; clods: number; volume: number } | null = null;
+  let volumeError = { from: 0, to: 0, err: 0 };
+  let visual = { puffsTotal: 0, puffsMax: 0, shadowsMax: 0 };
+  for (const [i, seed] of seeds.entries()) {
+    const world = await makeWorld(20 + i, false);
+    world.step(30);
+    const v0 = world.soil.volume();
+    const base = thicknessMap(world, 0, 0, 2.6);
+    const poured = pour(world, 2.0, 0, 0, drop, seed);
+    world.step(600);
+    shapes.push(pileShape(base, thicknessMap(world, 0, 0, 2.6)));
+    const v1 = world.soil.volume();
+    volumeError = { from: v0.total, to: v1.total, err: Math.abs(v1.total - v0.total - poured.volume) };
+    if (!first) {
+      first = poured;
+      visual = { ...world.soil.particles.visualStats };
     }
-    writeFileSync(
-      '.tmp/monte-height.json',
-      JSON.stringify({ extent, steps, base: world.terrain.heightAt?.(0, 0) ?? 0, grid }),
-    );
+    if (exportGrid && i === 0) {
+      const grid: number[] = [];
+      const extent = 3.2;
+      const steps = 64;
+      for (let j = 0; j <= steps; j++) {
+        for (let i2 = 0; i2 <= steps; i2++) {
+          const x = -extent + (2 * extent * i2) / steps;
+          const z = -extent + (2 * extent * j) / steps;
+          grid.push(Number(world.soil.field.surfaceY(x, z).toFixed(3)));
+        }
+      }
+      writeFileSync(
+        '.tmp/monte-height.json',
+        JSON.stringify({ extent, steps, base: world.terrain.heightAt?.(0, 0) ?? 0, grid }),
+      );
+    }
+    world.dispose();
   }
-  say('\n=== (a) MONTE DESPEJADO DE 2,0 m — bancada ===');
-  say(
-    `  ${poured.created} corpos (${poured.clods} torrões) · ${poured.volume.toFixed(3)} m³ · monte: raio ${shape.radius.toFixed(2)} m · altura ${shape.height.toFixed(2)} m · ângulo de repouso ${shape.angle.toFixed(0)}° · ${shape.samples} amostras`,
-  );
-  say(`  volume ${v0.total.toFixed(4)} -> ${v1.total.toFixed(4)} m³ · erro ${((err / poured.volume) * 100).toFixed(3)} % do despejado`);
-  const visual = world.soil.particles.visualStats;
-  say(
-    `  poeira: ${visual.puffsTotal} nuvens levantadas · pico ${visual.puffsMax} vivas · ` +
-      `sombra de contato: pico ${visual.shadowsMax} grãos`,
-  );
-  world.dispose();
+  const median = (key: 'radius' | 'height' | 'angle'): number => {
+    const v = shapes.map((s) => s[key]).sort((a, b) => a - b);
+    return v[Math.floor(v.length / 2)] ?? 0;
+  };
+  const range = (key: 'radius' | 'height' | 'angle'): [number, number] => {
+    const v = shapes.map((s) => s[key]);
+    return [Math.min(...v), Math.max(...v)];
+  };
+  return { median, range, shapes, first: first!, volumeError, visual };
 }
 
-// ------------------------------------------------- (a2) monte da altura da concha
+{
+  const drop = 2.0;
+  const m = await measurePile(drop, [777, 778, 779], true);
+  const [aLo, aHi] = m.range('angle');
+  const [hLo, hHi] = m.range('height');
+  const [rLo, rHi] = m.range('radius');
+  out.monte = {
+    raio: m.median('radius'),
+    altura: m.median('height'),
+    angulo: m.median('angle'),
+    faixaAngulo: [aLo, aHi],
+    sementes: m.shapes.length,
+    graos: m.first.created,
+    torroes: m.first.clods,
+    volume: m.first.volume,
+    erroVolume: m.volumeError.err,
+    erroRelativo: m.volumeError.err / m.first.volume,
+  };
+  say('\n=== (a) MONTE DESPEJADO DE 2,0 m — bancada (mediana de 3 sementes) ===');
+  say(
+    `  ${m.first.created} corpos (${m.first.clods} torrões) · ${m.first.volume.toFixed(3)} m³ · monte: raio ${m.median('radius').toFixed(2)} m · altura ${m.median('height').toFixed(2)} m (${hLo.toFixed(2)}–${hHi.toFixed(2)}) · ângulo de repouso ${m.median('angle').toFixed(0)}° (${aLo.toFixed(0)}–${aHi.toFixed(0)}°) · raio ${rLo.toFixed(2)}–${rHi.toFixed(2)} m`,
+  );
+  say(
+    `  volume ${m.volumeError.from.toFixed(4)} -> ${m.volumeError.to.toFixed(4)} m³ · erro ${((m.volumeError.err / m.first.volume) * 100).toFixed(3)} % do despejado`,
+  );
+  say(
+    `  poeira: ${m.visual.puffsTotal} nuvens levantadas · pico ${m.visual.puffsMax} vivas · ` +
+      `sombra de contato: pico ${m.visual.shadowsMax} grãos`,
+  );
+}
+
 {
   // A mesma terra despejada de 0,8 m (altura de uma concha basculhando) — a
   // comparação com 2,0 m mostra o quanto a queda livre espalha o material.
-  const world = await makeWorld(22, false);
-  world.step(30);
-  const base = thicknessMap(world, 0, 0, 2.6);
-  const poured = pour(world, 2.0, 0, 0, 0.8, 778);
-  world.step(600);
-  const shape = pileShape(base, thicknessMap(world, 0, 0, 2.6));
+  const m = await measurePile(0.8, [778, 779, 780], false);
+  const [aLo, aHi] = m.range('angle');
+  const [hLo, hHi] = m.range('height');
+  out.monteBaixo = {
+    raio: m.median('radius'),
+    altura: m.median('height'),
+    angulo: m.median('angle'),
+    faixaAngulo: [aLo, aHi],
+    sementes: m.shapes.length,
+    graos: m.first.created,
+    torroes: m.first.clods,
+    volume: m.first.volume,
+  };
   say('\n=== (a2) MONTE DESPEJADO DE 0,8 m (altura da concha) ===');
   say(
-    `  ${poured.created} corpos (${poured.clods} torrões) · ${poured.volume.toFixed(3)} m³ · monte: raio ${shape.radius.toFixed(2)} m · altura ${shape.height.toFixed(2)} m · ângulo de repouso ${shape.angle.toFixed(0)}° · ${shape.samples} amostras`,
+    `  ${m.first.created} corpos (${m.first.clods} torrões) · ${m.first.volume.toFixed(3)} m³ · monte: raio ${m.median('radius').toFixed(2)} m · altura ${m.median('height').toFixed(2)} m (${hLo.toFixed(2)}–${hHi.toFixed(2)}) · ângulo de repouso ${m.median('angle').toFixed(0)}° (${aLo.toFixed(0)}–${aHi.toFixed(0)}°)`,
   );
-  out.monteBaixo = { ...shape, graos: poured.created, volume: poured.volume };
-  world.dispose();
+}
+
+if (monteOnly) {
+  say('\n[monte só] (b), (c) e (d) pulados');
+  if (json) writeFileSync('.tmp/terra-monte.json', JSON.stringify(out, null, 2));
+  process.exit(0);
 }
 
 // ------------------------------------------------------------------- (d) quique
@@ -457,20 +523,24 @@ async function machineRun(seed: number): Promise<MachineRun> {
   };
   world.step(120);
 
-  // (b) escava de boca para cima (fechada): a terra fica retida no fundo.
-  world.step(120, { bucket: -1 });
+  // (b) O mesmo gesto do `check:earth` (o que enche a concha de verdade):
+  // desce lança **e** braço até os dentes morderem o chão, dá o golpe de concha
+  // (bucket +1, que enche), fecha a boca para cima (bucket -1), recua o braço
+  // para sair do buraco e só então levanta. O gesto antigo fechava a concha
+  // antes de descer e despejava com `bucket: +1` (que é **fechar**) — por isso
+  // a bancada media "0 grão na concha, 0 % saiu" desde a rodada 5.
   for (let i = 0; i < 400; i++) {
-    world.step(1, { boom: -1 });
+    world.step(1, { boom: -1, arm: -1 });
     const teeth = ex.edgePoints();
     const ty = teeth.reduce((s2, p) => s2 + p.y, 0) / Math.max(1, teeth.length);
     const b = ex.bucketBody.translation();
-    if (ty < world.soil.surfaceHeight(b.x, b.z)) break;
+    if (ty < world.soil.surfaceHeight(b.x, b.z) - 0.05) break;
   }
-  world.step(60, { arm: -1 });
-  world.step(70, { arm: 1 });
-  world.step(60, { bucket: -1 });
+  world.step(90, { bucket: 1 });
+  world.step(50, { bucket: -1 });
+  world.step(60, { arm: 1 });
   const yAntesLevantar = ex.bucketBody.translation().y;
-  world.step(220, { boom: 1 }); // levanta até longe do chão
+  for (let i = 0; i < 6; i++) world.step(50, { boom: 1, bucket: 1 });
   world.step(90, { slew: 1 });
   const tAgora = ex.bucketBody.translation();
   say(
@@ -484,7 +554,8 @@ async function machineRun(seed: number): Promise<MachineRun> {
   let vazio = -1;
   let esforco = 0;
   for (let f = 0; f < 300; f++) {
-    world.step(1, { bucket: 1 });
+    // Abrir a boca é `bucket: -1` (curvar/fechar é +1).
+    world.step(1, { bucket: -1 });
     esforco = Math.max(esforco, ex.maxEffortRatio);
     const inside = stillInside(ex, world.soil, marked);
     if (metade < 0 && cheios > 0 && inside <= Math.floor(cheios / 2)) metade = f;

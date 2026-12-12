@@ -106,6 +106,10 @@ export class Excavator extends Machine {
   private readonly holdQuatB = new THREE.Quaternion();
   /** Colisores da concha: voltam ao grupo normal se a junta romper. */
   private readonly bucketColliders: RAPIER.Collider[] = [];
+  /** Lama aderida na boca da concha (0..1): cresce escavando, cai com o tempo. */
+  private coating = 0;
+  private coatingMesh: THREE.InstancedMesh | null = null;
+  private readonly coatingSeeds: Array<{ x: number; y: number; z: number; s: number; r: number }> = [];
   /** Alavanca de comando acionada neste quadro (só então a concha escava). */
   private operating = false;
   /** Velocidades pedidas às esteiras (m/s), para diagnóstico e testes. */
@@ -402,6 +406,34 @@ export class Excavator extends Machine {
     for (let i = -1; i <= 1; i++) {
       place(meshBox(0.14, 0.14, 0.16, 0.02, boomDark), bucketMesh, i * 0.32, -fy - 0.02, fz + 0.03);
     }
+    // Lama nos dentes: a foto mostra a boca da concha suja de terra. São 22
+    // grumos presos à borda de corte, que aparecem escavando e caem sozinhos
+    // quando a concha para. É **desenho** (não tem massa nem colisão): a terra
+    // de verdade continua sendo os grãos e os voxels.
+    {
+      const dirtMat = new THREE.MeshPhongMaterial({ color: 0x5c4230, shininess: 3 });
+      const lumpGeo = new THREE.IcosahedronGeometry(0.05, 0);
+      const COUNT = 22;
+      const coating = new THREE.InstancedMesh(lumpGeo, dirtMat, COUNT);
+      coating.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      coating.castShadow = true;
+      coating.frustumCulled = false;
+      coating.visible = false;
+      coating.name = 'bucket-coating';
+      bucketMesh.add(coating);
+      this.coatingMesh = coating;
+      for (let i = 0; i < COUNT; i++) {
+        const t = i / (COUNT - 1);
+        this.coatingSeeds.push({
+          x: (t - 0.5) * fx * 1.7 + Math.sin(i * 2.3) * 0.04,
+          y: -fy + 0.02 + Math.abs(Math.sin(i * 1.7)) * 0.1,
+          z: fz + 0.02 + Math.sin(i * 3.1) * 0.025,
+          s: 0.55 + Math.abs(Math.sin(i * 1.1)) * 0.95,
+          r: i * 0.7,
+        });
+      }
+    }
+
     this.addPart({
       id: 'bucket',
       labelKey: 'bucket',
@@ -786,6 +818,43 @@ export class Excavator extends Machine {
   }
 
   /** Pontos de contato das esteiras no último passo (mundo). */
+  /**
+   * Atualiza a lama da boca da concha. `dugVolume` é o que a concha arrancou no
+   * último passo (m³): cavando, a boca fica suja em ~1 s; parada, a lama seca e
+   * cai em ~3 s. Chamado pelo laço do jogo depois de `soil.update`.
+   */
+  soilOnTeeth(dugVolume: number, dt: number): void {
+    if (dugVolume > 1e-4) this.coating = Math.min(1, this.coating + Math.min(0.5, dugVolume * 8));
+    else this.coating = Math.max(0, this.coating - dt * 0.12);
+    const mesh = this.coatingMesh;
+    if (!mesh) return;
+    const visible = this.coating > 0.02;
+    mesh.visible = visible;
+    if (!visible) return;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    for (let i = 0; i < this.coatingSeeds.length; i++) {
+      const seed = this.coatingSeeds[i];
+      const grow = Math.min(1, this.coating * 1.15);
+      // Cada grumo nasce num instante diferente: a lama não aparece de uma vez.
+      const k = Math.max(0, Math.min(1, (this.coating - (i / this.coatingSeeds.length) * 0.55) * 2.2));
+      const s = seed.s * grow * k * 0.09;
+      pos.set(seed.x, seed.y, seed.z);
+      q.setFromEuler(new THREE.Euler(seed.r, seed.r * 1.7, seed.r * 0.5));
+      scale.set(s, s * 0.75, s);
+      m.compose(pos, q, scale);
+      mesh.setMatrixAt(i, m);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Lama atual na boca da concha (0..1) — usado nos testes. */
+  get soilCoating(): number {
+    return this.coating;
+  }
+
   trackContacts(): THREE.Vector3[] {
     return [this.trackContactLeft.clone(), this.trackContactRight.clone()];
   }

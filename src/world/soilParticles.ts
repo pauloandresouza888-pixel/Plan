@@ -457,6 +457,7 @@ export class SoilParticles {
       const v = grain.body.linvel();
       const speed = Math.hypot(v.x, v.y, v.z);
       this.clampSpeed(grain.body, v.x, v.y, v.z, speed);
+      this.applyRollingResistance(grain.body, p.x, p.y, p.z, speed, dt);
       // Rede de segurança: se por qualquer motivo a partícula estiver dentro de
       // terra sólida (penetração, teleporte), o volume volta para os voxels em
       // vez de a partícula ficar presa ou ser perdida.
@@ -497,6 +498,7 @@ export class SoilParticles {
       const v = clod.body.linvel();
       const speed = Math.hypot(v.x, v.y, v.z);
       this.clampSpeed(clod.body, v.x, v.y, v.z, speed);
+      this.applyRollingResistance(clod.body, p.x, p.y, p.z, speed, dt);
 
       // Quebra por impacto: variação de velocidade entre dois passos.
       // Exige também que o torrão **estivesse rápido** antes do passo: encostado
@@ -607,6 +609,22 @@ export class SoilParticles {
     // `cullOutOfBounds`, mas dentro do mapa ele volta a ser voxel).
     if (y < field.originY - 1 || y > field.topY) return false;
     return y <= field.surfaceY(x, z) + 0.8;
+  }
+
+  /**
+   * Resistência ao rolamento: freia o **giro** de partícula que está rolando
+   * devagar no chão. Grão esférico não tem essa força e rola como bola de gude
+   * ladeira abaixo, e é isso que deixava o monte raso (era o grão rolando até
+   * parar longe). Partícula rápida (caindo, voando) e partícula dentro das
+   * máquinas ficam de fora: na concha a terra tem de continuar solta.
+   */
+  private applyRollingResistance(body: RigidBody, x: number, y: number, z: number, speed: number, dt: number): void {
+    if (speed > SOIL_CONFIG.rollingSpeed) return;
+    if (this.insideMachine(x, y, z)) return;
+    const w = body.angvel();
+    if (w.x === 0 && w.y === 0 && w.z === 0) return;
+    const k = Math.exp(-SOIL_CONFIG.rollingResistance * dt);
+    body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
   }
 
   private settleBody(body: RigidBody, x: number, y: number, z: number, volume: number): void {

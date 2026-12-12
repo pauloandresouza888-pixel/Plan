@@ -40,7 +40,10 @@ export interface SoilStats {
   /** Quebras desde o início da partida. */
   breaksTotal: number;
   losses: number;
+  /** Volume escavado desde o início da partida (m³). */
   dugVolume: number;
+  /** Volume escavado no último quadro (m³) — é o que suja o dente. */
+  dugStep: number;
   budget: number;
   budgetReduced: boolean;
   /** Tempo gasto reconstruindo chunks no último quadro (ms). */
@@ -88,6 +91,7 @@ export class SoilSystem {
     breaksTotal: 0,
     losses: 0,
     dugVolume: 0,
+    dugStep: 0,
     budget: SOIL_CONFIG.budget.medium,
     budgetReduced: false,
     rebuildMs: 0,
@@ -226,6 +230,7 @@ export class SoilSystem {
 
   update(dt: number, focus: THREE.Vector3, tools: readonly DigTool[]): void {
     this.dugCells.length = 0;
+    const dugBefore = this.dugTotal;
     // Terra dentro da concha não pode virar terreno fixo: as partículas recebem
     // as zonas ocupadas pelas máquinas e não assentam ali.
     this.particles.setNoSettleZones(tools);
@@ -249,6 +254,7 @@ export class SoilSystem {
     stats.breaksTotal = this.particles.stats.breaksTotal;
     stats.losses = this.particles.stats.losses;
     stats.dugVolume = this.dugTotal;
+    stats.dugStep = this.dugTotal - dugBefore;
     stats.budget = this.budget;
     stats.budgetReduced = this.reduced;
   }

@@ -288,6 +288,8 @@ async function bootstrap(): Promise<void> {
         soil.update(dt, soilFocus, excavator.digTools);
         // Marca da esteira no chão (compactação só visual).
         soil.markTracks(excavator.trackContacts(), dt);
+        // Lama na boca da concha: a foto mostra o dente sujo de terra.
+        excavator.soilOnTeeth(soil.stats.dugStep, dt);
       }
 
       for (const id of MACHINE_IDS) {

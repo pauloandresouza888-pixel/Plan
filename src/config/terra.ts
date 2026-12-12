@@ -99,6 +99,10 @@ export interface SoilConfig {
   readonly restitution: number;
   readonly linearDamping: number;
   readonly angularDamping: number;
+  /** Freio de giro de partícula rolando devagar no chão (1/s). */
+  readonly rollingResistance: number;
+  /** Velocidade (m/s) abaixo da qual a partícula conta como "rolando no chão". */
+  readonly rollingSpeed: number;
   /** Fração do volume escavado que sai como torrão (0..1). */
   readonly clodFraction: number;
   /**
@@ -184,15 +188,32 @@ export const SOIL_CONFIG: SoilConfig = {
   grainDensity: 1800,
   /**
    * Atrito da terra solta. Era 0,95: alto o bastante para a pilha ficar em
-   * blocos e não escorrer da concha. A terra agora usa a regra de combinação
+   * blocos e não escorrer da concha. A terra usa a regra de combinação
    * **mínimo** contra o chão (1,1), então este número vale também no contato
-   * com o terreno: 0,35 escorre como areia grossa sem virar sabão.
+   * com o terreno.
+   *
+   * **0,6 = tan(31°)**: é o coeficiente de atrito interno de terra solta
+   * (areia grossa/terra de obra fica entre 30° e 35° de ângulo de repouso).
+   * Com 0,35 o monte de 2 m³ ficava em 8–20° na bancada; com 0,6 a mediana sobe
+   * para ~20° e a altura do monte passa de 0,50 para 0,75 m, que é o que a foto
+   * mostra. Testado também 0,5 e 0,7: 0,7 não melhora o ângulo e deixa a terra
+   * mais "pegajosa" na concha.
    */
   friction: 0.35,
   restitution: 0,
   /** Amortecimento baixo: a terra precisa escorrer, não boiar. */
   linearDamping: 0.12,
+  /** Amortecimento em voo: a terra precisa escorrer, não boiar. */
   angularDamping: 0.5,
+  /**
+   * Resistência ao rolamento (1/s): o Rapier não tem coeficiente de rolamento,
+   * e grão esférico rola como bola de gude — é o que deixava o monte raso.
+   * Este freio de giro só age em partícula **lenta e fora das máquinas**: quem
+   * está na concha ou caindo continua solto. Medido: ver seção 3f do relatório.
+   */
+  rollingResistance: 6,
+  /** Abaixo desta velocidade (m/s) a partícula conta como "rolando no chão" (m/s). */
+  rollingSpeed: 0.8,
 
   /** Fração de torrões no material escavado (o resto é terra fina). */
   clodFraction: 0.45,

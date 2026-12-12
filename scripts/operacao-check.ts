@@ -118,6 +118,7 @@ class Rig {
       this.truck.postStep(DT);
       this.soil.update(DT, focus, this.excavator.digTools);
       this.soil.markTracks(this.excavator.trackContacts(), DT);
+      this.excavator.soilOnTeeth(this.soil.stats.dugStep, DT);
       this.excavator.syncVisuals(DT);
     }
   }
@@ -144,6 +145,7 @@ class Rig {
       this.excavator.postStep(DT);
       this.soil.update(DT, focus, this.excavator.digTools);
       this.soil.markTracks(this.excavator.trackContacts(), DT);
+      this.excavator.soilOnTeeth(this.soil.stats.dugStep, DT);
       this.excavator.syncVisuals(DT);
     }
   }
@@ -441,6 +443,7 @@ console.log('\n=== 5. CINCO CICLOS ESCAVAR → LEVANTAR → DESPEJAR ===');
   let carriedTotal = 0;
   let dumpedTotal = 0;
   let breaks = 0;
+  let coatingPeak = 0;
   const cycleReport: string[] = [];
   for (let cycle = 0; cycle < 5; cycle++) {
     // Entre ciclos a máquina avança um pouco: escavar cinco vezes exatamente o
@@ -464,6 +467,7 @@ console.log('\n=== 5. CINCO CICLOS ESCAVAR → LEVANTAR → DESPEJAR ===');
     }
     rig5.hold(['boomDown'], false);
     rig5.hold(['armDown'], false);
+    coatingPeak = Math.max(coatingPeak, rig5.excavator.soilCoating);
     // Enche: um golpe da concha e depois fecha (boca para cima) com o outro
     // botão — é o gesto medido no teste 7 (20 grãos dentro, 14 no ar depois).
     rig5.hold(['bucketCurl'], true);
@@ -519,6 +523,19 @@ console.log('\n=== 5. CINCO CICLOS ESCAVAR → LEVANTAR → DESPEJAR ===');
     'Concha carrega e despeja terra nos ciclos',
     carriedTotal > 0 && dumpedTotal > 0,
     `${carriedTotal} grãos carregados, ${dumpedTotal} despejados nos cinco ciclos`,
+  );
+
+  // Lama no dente: durante a escavação a boca da concha fica suja; parada, a
+  // lama seca e cai. Medido no pico (o ciclo de guincho leva ~8 s e a lama já
+  // teria secado quando a concha chega no alto — é o comportamento esperado).
+  const coatingDirty = Math.max(coatingPeak, rig5.excavator.soilCoating);
+  rig5.releaseAll();
+  rig5.step(300);
+  const coatingClean = rig5.excavator.soilCoating;
+  check(
+    'Dente fica sujo de terra ao escavar e limpa depois',
+    coatingDirty > 0.25 && coatingClean < coatingDirty * 0.5,
+    `lama ${coatingDirty.toFixed(2)} no pico da escavação -> ${coatingClean.toFixed(2)} depois de 5 s parada`,
   );
   rig5.dispose();
   check(

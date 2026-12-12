@@ -154,6 +154,57 @@ Números da rodada: `npm run check` **140 testes, 0 falhas**; `check:earth`
 grãos, despeja 67 → 0, volume 4 215,188 m³ invariante, perdas 0,00 m³;
 `check:operacao` sem junta rompida; 0 NaN.
 
+## 3f. Rodada 8: resistência ao rolamento, lama no dente e a bancada que mentia
+
+**1. Resistência ao rolamento (o que faltava de física no monte).** O Rapier
+não tem coeficiente de rolamento, e grão esférico rola como bola de gude: era
+isso que deixava o monte raso, não o atrito. `rollingResistance` freia o **giro**
+da partícula que está lenta (≤ 0,8 m/s) e **fora das máquinas** — na concha a
+terra continua solta, e caindo ela não é freada. Resultado na bancada de 2 m³:
+
+| Cenário | Antes (rodada 7) | Agora |
+| --- | --- | --- |
+| queda de 2,0 m | 12° (8–20°), altura 0,50 m | **22° (19–24°)**, altura 0,75 m |
+| queda de 0,8 m (concha) | 20° (8–23°), altura 0,75 m | **24° (16–28°)**, altura 0,75 m |
+
+Duas tentativas medidas e **revertidas** (não eram o caminho):
+
+| Tentativa | Ângulo | O que quebrou |
+| --- | --- | --- |
+| atrito 0,35 → 0,6 (tan 31°) | 20–22° | escavação caiu de 1,057 para **0,095 m³** (a concha não morde) |
+| `angularDamping` 1,0–2,0 (freio global) | 18–28° | a concha **não saía do buraco** (subiu 0,34 → 0,40 m carregada) |
+
+**2. Lama no dente.** A foto mostra a boca da concha suja de terra. Agora 22
+grumos de lama aparecem na borda de corte conforme a concha corta
+(`soilOnTeeth`, alimentado pelo volume escavado **no quadro** — `stats.dugStep`,
+novo) e secam/caem em ~8 s parada. É **desenho**: não tem massa nem colisão; a
+terra de verdade continua sendo grãos e voxels. Teste novo: *lama 1,00 no pico
+da escavação → 0,00 depois de 5 s parada*.
+
+**3. A bancada (b)/(c) media zero desde a rodada 5.** O gesto roteirizado
+fechava a concha antes de descer e "despejava" com `bucket: +1`, que é **fechar**
+(o certo é `-1`). Resultado: "0 grãos na concha, 0 % saiu" em toda rodada, e eu
+reportei isso como se fosse o jogo. Corrigido com o mesmo gesto do `check:earth`:
+**34 grãos na concha (mediana), 100 % saem em 0,5–1,0 s**, 0 juntas rompidas.
+
+**4. Bancada mais confiável:** despejo em lotes com sobra levada ao lote
+seguinte (o volume pedido é entregue inteiro: 2,000 m³), mediana de **3
+sementes** com faixa mín–máx (a altura é quantizada em voxels de 0,25 m e uma
+semente só dava 0,50 ou 0,75 m), `TERRA_MONTE_ONLY=1` e `TERRA_OVERRIDE=...`
+para comparar física sem editar o config.
+
+**5. Dois testes que mediam a coisa errada, corrigidos:**
+
+- *Torrão não quebra abaixo do limite*: usava `clodBodyAt(0)`, que podia ser um
+  torrão ainda voando; agora nasce um torrão de controle num ponto livre, e a
+  contagem começa só na janela do empurrão de 0,3 m/s.
+- *Dente sujo*: media depois dos 8 s de guincho, quando a lama já tinha secado.
+
+Números da rodada: `npm run check` **141 testes, 0 falhas**; `check:earth`
+1,540 m³ escavados (0,205 m³/s), 57 grãos (0,32 m³) na concha, levanta 0,88 →
+8,14 m, despeja 16 → 0, volume 4 215,188 m³ invariante, perdas 0,00 m³;
+`check:operacao` sem junta rompida, esteira marcando 171 células.
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
@@ -162,7 +213,13 @@ grãos, despeja 67 → 0, volume 4 215,188 m³ invariante, perdas 0,00 m³;
   (compactação escurecendo a célula de topo), mas são **mancha de célula de
   0,25 m**, não o desenho de elos da foto.
 - **Monte/pilha**: a forma vem do material físico (grãos e torrões), sem arte
-  dedicada de pilha.
+  dedicada de pilha. Com a resistência ao rolamento o monte já sai em 22–24°,
+  mas terra solta real fica em 30–35°: falta **coesão** (o solver não tem).
+- **Buracos na malha**: a bancada de imagem mostra 2–5 triângulos de céu no meio
+  do monte (fresta de superfície, não de emenda de chunk). É o próximo alvo.
+- **A concha se enterra em 1 de 3 sementes** da bancada (esforço 784 %, 0/5
+  ciclos cortando): o gesto roteirizado desce até morder e, se pegar terra
+  solta, afunda em vez de cortar.
 - WebGL, FPS e toque reais continuam **sem medição** neste ambiente: o que há é
   CPU da textura (~110 ms uma vez) e da malha (~1 ms por chunk).
 - A foto tem **sombra de contato** de torrão (contato do grão com o chão) e

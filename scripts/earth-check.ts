@@ -303,15 +303,26 @@ console.log('\n=== 6. QUEBRA DE TORRÃO ===');
   park(rig);
   const breaks0 = particles.stats.breaksTotal;
   const volume0 = rig.soil.volume().total;
-  const gentleBody = particles.clodBodyAt(0);
-  if (gentleBody) {
-    // 0,3 m/s de variação fica muito abaixo do limite (3 m/s por passo).
+  // Torrão de controle: nasce num ponto livre, longe do buraco e das máquinas,
+  // para o teste medir a **regra de quebra** e não o movimento que ele já tinha.
+  const gx = 12.5;
+  const gz = -12.5;
+  const ground = rig.soil.field.surfaceY(gx, gz);
+  particles.spawnClod(gx, ground + 0.45, gz, 0, 0, 0, 0.012);
+  const gentleBody = particles.clodBodyAt(particles.clodCount - 1);
+  run(rig, 25);
+  // A contagem começa **depois** dos 25 quadros de assentamento: os torrões que
+  // ainda estão caindo do corte quebram nesse meio-tempo e não têm nada a ver
+  // com o empurrãozinho de 0,3 m/s.
+  const breaksGentle0 = particles.stats.breaksTotal;
+  if (gentleBody && gentleBody.isValid()) {
+    // 0,3 m/s de variação fica muito abaixo do limite (1,5 m/s por passo).
     gentleBody.setLinvel({ x: 0, y: -0.3, z: 0 }, true);
     run(rig, 2);
   }
-  const gentle = particles.stats.breaksTotal - breaks0;
-  const violentBody = particles.clodBodyAt(0);
-  if (violentBody) {
+  const gentle = particles.stats.breaksTotal - breaksGentle0;
+  const violentBody = gentleBody && gentleBody.isValid() ? gentleBody : particles.clodBodyAt(0);
+  if (violentBody && violentBody.isValid()) {
     // O torrão é levantado 2 m e cai a 12 m/s (limitado a 6 m/s pelo teto de
     // velocidade): a pancada no chão passa com folga do limite. Antes ele era
     // empurrado parado contra o chão e o solver anulava a velocidade dentro do
@@ -448,6 +459,7 @@ console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
       gamePhysics.step();
       excavator.postStep(DT);
       soil.update(DT, focus, excavator.digTools);
+      excavator.soilOnTeeth(soil.stats.dugStep, DT);
       grab();
     }
   };
