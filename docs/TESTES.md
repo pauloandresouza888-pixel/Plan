@@ -575,6 +575,13 @@ densidade efetiva 1.800 kg/m³
 
 Detalhes em `docs/RELATORIO-CORRECAO-ETAPA2-RODADA3.md`.
 
+**Rodada 5 (12/12/2026) — textura e relevo.** `npm run check` continua
+**139 PASSAM / 0 FALHAM**. `MeshStandardMaterial` com albedo (tom) + normal +
+rugosidade gerados do mesmo campo de altura; grão e torrão usam a mesma textura;
+o topo do solo deixou de ser grama (pátio de obra). Custo da textura medido:
+**~110 ms uma vez por página** (256² × 3 mapas). Vista de bancada:
+`CLOSE=1 node .tmp/render.mjs` e `TOP=1 node .tmp/render.mjs`.
+
 **Rodada 4 (11/12/2026) — malha suave e corte parcial.** `npm run check` =
 **139 PASSAM / 0 FALHAM**. O que mudou de número, medido:
 

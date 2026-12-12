@@ -14,6 +14,7 @@ import { writeFileSync } from 'node:fs';
 import { SoilField } from '../src/world/soilField';
 import { SoilMesher } from '../src/world/soilMesh';
 import { SOIL_CONFIG } from '../src/config/terra';
+import { createSoilTextures } from '../src/render/soilTexture';
 
 const field = new SoilField({
   areaSize: 40,
@@ -75,8 +76,9 @@ const worldX = new Float32Array(W * H);
 const worldZ = new Float32Array(W * H);
 
 const TOP = process.env.TOP === '1';
-const eye = TOP ? [-3, 13, 3.0001] : [11, 7.5, 11];
-const target = TOP ? [-3, 0.2, 3] : [1.2, 0.2, -0.6];
+const CLOSE = process.env.CLOSE === '1';
+const eye = TOP ? [-3, 13, 3.0001] : CLOSE ? [4.6, 1.9, 1.6] : [11, 7.5, 11];
+const target = TOP ? [-3, 0.2, 3] : CLOSE ? [2.2, 0.15, -1.0] : [1.2, 0.2, -0.6];
 const fov = (42 * Math.PI) / 180;
 const sub = (a: number[], b: number[]): number[] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: number[], b: number[]): number[] => [
@@ -104,6 +106,21 @@ const project = (p: number[]): [number, number, number] => {
 };
 
 const light = norm([0.42, 0.86, 0.3]);
+
+// ---- textura de terra (a mesma do jogo), amostrada por posição no mundo ----
+const soil = createSoilTextures();
+const texSize = 256;
+const texAlbedo = soil.map.image.data as Uint8Array;
+const texNormal = soil.normalMap.image.data as Uint8Array;
+const TEX_SCALE = 0.45; // mesma escala de UV do soilMesh
+const sample = (data: Uint8Array, u: number, v: number, out: number[]): void => {
+  const x = ((Math.floor(u * texSize * 1) % texSize) + texSize) % texSize;
+  const y = ((Math.floor(v * texSize * 1) % texSize) + texSize) % texSize;
+  const o = (y * texSize + x) * 4;
+  out[0] = data[o];
+  out[1] = data[o + 1];
+  out[2] = data[o + 2];
+};
 for (let y = 0; y < H; y++) {
   const k = y / H;
   for (let x = 0; x < W; x++) {
@@ -114,6 +131,8 @@ for (let y = 0; y < H; y++) {
   }
 }
 
+const texel = [0, 0, 0];
+const texelN = [0, 0, 0];
 const gaps = new Set<number>();
 const N = all.i.length / 3;
 for (let t = 0; t < N; t++) {
@@ -129,10 +148,7 @@ for (let t = 0; t < N; t++) {
   if (a[2] <= 0.05 || b[2] <= 0.05 || c[2] <= 0.05) continue;
 
   const n = norm(cross(sub(pb, pa), sub(pc, pa)));
-  const lambert = Math.abs(n[0] * light[0] + n[1] * light[1] + n[2] * light[2]);
   const top = Math.max(0, Math.min(1, (n[1] + 0.2) / 1.2));
-  const shade = 0.38 + 0.72 * lambert;
-  const o = [(104 + 46 * top) * shade + 22, (78 + 40 * top) * shade + 20, (54 + 28 * top) * shade + 18];
 
   const minX = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])));
   const maxX = Math.min(W - 1, Math.ceil(Math.max(a[0], b[0], c[0])));
@@ -152,12 +168,39 @@ for (let t = 0; t < N; t++) {
       const di = y * W + x;
       if (z >= depth[di]) continue;
       depth[di] = z;
-      worldX[di] = w0 * pa[0] + w1 * pb[0] + w2 * pc[0];
-      worldZ[di] = w0 * pa[2] + w1 * pb[2] + w2 * pc[2];
+      const wx = w0 * pa[0] + w1 * pb[0] + w2 * pc[0];
+      const wy = w0 * pa[1] + w1 * pb[1] + w2 * pc[1];
+      const wz = w0 * pa[2] + w1 * pb[2] + w2 * pc[2];
+      worldX[di] = wx;
+      worldZ[di] = wz;
+      // UV triplanar pelo eixo dominante da normal (como no jogo)
+      const ax = Math.abs(n[0]);
+      const ay = Math.abs(n[1]);
+      const az = Math.abs(n[2]);
+      if (ay >= ax && ay >= az) sample(texAlbedo, wx * TEX_SCALE, wz * TEX_SCALE, texel);
+      else if (ax >= az) sample(texAlbedo, wz * TEX_SCALE, wy * TEX_SCALE, texel);
+      else sample(texAlbedo, wx * TEX_SCALE, wy * TEX_SCALE, texel);
+      if (ay >= ax && ay >= az) sample(texNormal, wx * TEX_SCALE, wz * TEX_SCALE, texelN);
+      else if (ax >= az) sample(texNormal, wz * TEX_SCALE, wy * TEX_SCALE, texelN);
+      else sample(texNormal, wx * TEX_SCALE, wy * TEX_SCALE, texelN);
+      // normal do texel, misturada com a da face
+      const tnx = (texelN[0] / 255) * 2 - 1;
+      const tny = (texelN[1] / 255) * 2 - 1;
+      const tnz = (texelN[2] / 255) * 2 - 1;
+      const sx = n[0] + tnx * 0.55;
+      const sy = n[1] + tny * 0.55;
+      const sz = n[2] + tnz * 0.55;
+      const slen = Math.hypot(sx, sy, sz) || 1;
+      const lambert = Math.max(0, (sx * light[0] + sy * light[1] + sz * light[2]) / slen);
+      const shade = 0.34 + 0.55 * lambert;
       const off = di * 3;
-      color[off] = Math.max(0, Math.min(255, Math.round(o[0])));
-      color[off + 1] = Math.max(0, Math.min(255, Math.round(o[1])));
-      color[off + 2] = Math.max(0, Math.min(255, Math.round(o[2])));
+      // cor do vértice (topo seco 0xc8a06d, fundo 0x8a6134) × textura × luz
+      const vcR = 0.72 + 0.06 * top;
+      const vcG = 0.6 + 0.04 * top;
+      const vcB = 0.43 + 0.02 * top;
+      color[off] = Math.min(255, Math.round(texel[0] * vcR * shade * 1.9));
+      color[off + 1] = Math.min(255, Math.round(texel[1] * vcG * shade * 1.9));
+      color[off + 2] = Math.min(255, Math.round(texel[2] * vcB * shade * 1.9));
     }
   }
 }

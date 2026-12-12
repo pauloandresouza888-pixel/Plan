@@ -125,9 +125,15 @@ export class SoilMesher {
   private readonly dirtR = new THREE.Color(COLORS.dirt).r;
   private readonly dirtG = new THREE.Color(COLORS.dirt).g;
   private readonly dirtB = new THREE.Color(COLORS.dirt).b;
-  private readonly dirtDarkR = new THREE.Color(0x8a6134).r;
-  private readonly dirtDarkG = new THREE.Color(0x8a6134).g;
-  private readonly dirtDarkB = new THREE.Color(0x8a6134).b;
+  private readonly dirtDarkR = new THREE.Color(0x7d5730).r;
+  private readonly dirtDarkG = new THREE.Color(0x7d5730).g;
+  private readonly dirtDarkB = new THREE.Color(0x7d5730).b;
+  private readonly topR = new THREE.Color(0xb98a60).r;
+  private readonly topG = new THREE.Color(0xb98a60).g;
+  private readonly topB = new THREE.Color(0xb98a60).b;
+  private readonly topDarkR = new THREE.Color(0x97703f).r;
+  private readonly topDarkG = new THREE.Color(0x97703f).g;
+  private readonly topDarkB = new THREE.Color(0x97703f).b;
 
   constructor(private readonly field: SoilField) {}
 
@@ -344,10 +350,12 @@ export class SoilMesher {
       let g: number;
       let bcol: number;
       if (nY > 0.55) {
+        // Terra batida, não grama: a área escavável é o pátio de obra (a grama
+        // fica no anel de terreno em volta). O topo é o tom mais seco/claro.
         const t = patch * 0.75;
-        r = this.grassR + (this.grassDarkR - this.grassR) * t;
-        g = this.grassG + (this.grassDarkG - this.grassG) * t;
-        bcol = this.grassB + (this.grassDarkB - this.grassB) * t;
+        r = this.topR + (this.topDarkR - this.topR) * t;
+        g = this.topG + (this.topDarkG - this.topG) * t;
+        bcol = this.topB + (this.topDarkB - this.topB) * t;
       } else {
         const depth = Math.min(1, Math.max(0, (topY - by) / 3.5));
         const t = depth * 0.65 + patch * 0.2;
@@ -358,7 +366,9 @@ export class SoilMesher {
       const shade = 0.9 + patch * 0.18;
       colors.push(r * shade, g * shade, bcol * shade);
 
-      const s = 0.85;
+      // Repetição de ~2,2 m no mundo: mais perto disso o padrão de torrão
+      // repete na cara (visto na bancada); mais longe, o grão some.
+      const s = 0.45;
       const aX = nX < 0 ? -nX : nX;
       const aY = nY < 0 ? -nY : nY;
       const aZ = nZ < 0 ? -nZ : nZ;

@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { RAPIER, type Collider, type Physics } from '../physics/physics';
 import { VOXEL_GROUPS } from '../physics/collisionGroups';
-import { createSoilTexture } from '../render/soilTexture';
+import { createSoilTextures, type SoilTextures } from '../render/soilTexture';
 import { SoilMesher } from './soilMesh';
 import type { SoilField } from './soilField';
 
@@ -31,8 +31,8 @@ function now(): number {
 export class SoilChunks {
   private readonly entries: ChunkEntry[] = [];
   private readonly mesher: SoilMesher;
-  private readonly texture: THREE.DataTexture;
-  private readonly material: THREE.MeshLambertMaterial;
+  private readonly textures: SoilTextures;
+  private readonly material: THREE.MeshStandardMaterial;
   private readonly body: RAPIER.RigidBody;
   private readonly group = new THREE.Group();
 
@@ -48,8 +48,19 @@ export class SoilChunks {
     scene: THREE.Scene,
     private readonly physics: Physics,
   ) {
-    this.texture = createSoilTexture();
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.texture });
+    // Terra com relevo de verdade: albedo + normal + rugosidade do mesmo campo
+    // de altura (torrões e pedrisco). Lambert não aceita normal map — daí o
+    // Standard, que com 58 mil triângulos no total continua barato no celular.
+    this.textures = createSoilTextures();
+    this.material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: this.textures.map,
+      normalMap: this.textures.normalMap,
+      roughnessMap: this.textures.roughnessMap,
+      roughness: 1,
+      metalness: 0,
+    });
+    this.material.normalScale.set(0.85, 0.85);
     this.mesher = new SoilMesher(field);
     this.group.name = 'solo';
     scene.add(this.group);
@@ -184,7 +195,8 @@ export class SoilChunks {
       }
     }
     this.material.dispose();
-    this.texture.dispose();
+    // Texturas compartilhadas com grãos e torrões (singleton): não são liberadas
+    // aqui, senão a pá perde o mapa no meio do jogo.
     this.group.removeFromParent();
     this.physics.removeBody(this.body);
   }

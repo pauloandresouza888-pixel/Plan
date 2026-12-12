@@ -352,8 +352,8 @@ e por isso o topo voltou a ser cheio.
 | Recurso | O que faz |
 | --- | --- |
 | Surface nets + recorte da face por `ISO = 0,5` | superfície contínua, sem cubo |
-| UV triplanar (`soilTexture`) | terra procedural 128 px sem esticar no talude |
-| Cor por profundidade + patch de ruído | estratos e manchas em vez de cor chapada |
+| UV triplanar + `soilTexture` 256 px | albedo (tom) + normal + rugosidade do mesmo campo de altura: torrão, farelo e pedrisco |
+| Cor por profundidade + patch de ruído + textura de **tom** | estratos e manchas; a cor vem do vértice, a textura só carrega claro/escuro (pintar os dois deixava a terra escura) |
 | Canto = média das 8 células | transforma a escada de 0,25 m em rampa (a média entre vértices foi removida: dependia do chunk e abria fresta) |
 | Ruído de ±4 cm ao longo da normal | quebra a regularidade da grade |
 

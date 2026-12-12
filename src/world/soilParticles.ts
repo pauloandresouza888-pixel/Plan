@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { RAPIER, type Physics, type RigidBody } from '../physics/physics';
 import { SOIL_GROUPS } from '../physics/collisionGroups';
 import { COLORS } from '../render/palette';
+import { getSoilTextures } from '../render/soilTexture';
 import type { Rng } from '../core/rng';
 import { radiusForSphereVolume, SOIL_CONFIG, sphereVolume } from '../config/terra';
 import type { DigTool } from '../machines/machine';
@@ -82,8 +83,8 @@ export class SoilParticles {
   private readonly clodMesh: THREE.InstancedMesh;
   private readonly grainGeometry: THREE.SphereGeometry;
   private readonly clodGeometry: THREE.SphereGeometry;
-  private readonly grainMaterial: THREE.MeshLambertMaterial;
-  private readonly clodMaterial: THREE.MeshLambertMaterial;
+  private readonly grainMaterial: THREE.MeshStandardMaterial;
+  private readonly clodMaterial: THREE.MeshStandardMaterial;
 
   private readonly matrix = new THREE.Matrix4();
   private readonly quat = new THREE.Quaternion();
@@ -127,8 +128,21 @@ export class SoilParticles {
     // Raio 1 e escalado por instância: um único geometry para todos.
     this.grainGeometry = new THREE.SphereGeometry(1, 7, 5);
     this.clodGeometry = new THREE.SphereGeometry(1, 6, 4);
-    this.grainMaterial = new THREE.MeshLambertMaterial({ color: COLORS.dirt });
-    this.clodMaterial = new THREE.MeshLambertMaterial({ color: darken(COLORS.dirt, 0.72) });
+    // Mesma terra da malha: grão e torrão saem da pá com o mesmo grão do chão.
+    const soilTextures = getSoilTextures();
+    const soilMaterial = (tint: number): THREE.MeshStandardMaterial => {
+      const material = new THREE.MeshStandardMaterial({
+        color: tint,
+        map: soilTextures.map,
+        normalMap: soilTextures.normalMap,
+        roughness: 1,
+        metalness: 0,
+      });
+      material.normalScale.set(0.7, 0.7);
+      return material;
+    };
+    this.grainMaterial = soilMaterial(COLORS.dirt);
+    this.clodMaterial = soilMaterial(darken(COLORS.dirt, 0.8));
 
     this.grainMesh = new THREE.InstancedMesh(this.grainGeometry, this.grainMaterial, GRAIN_CAPACITY);
     this.grainMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
