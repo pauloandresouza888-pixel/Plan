@@ -438,7 +438,7 @@ export class UI {
       case 'fight':
         el.actionLabel.textContent = 'Recolher';
         el.actionSub.textContent = 'segure';
-        el.hint.textContent = 'Segure para puxar · solte se a linha ficar vermelha';
+        el.hint.textContent = 'Segure para puxar · solte quando a barra subir';
         el.action.classList.add('hold');
         break;
       case 'snapped':

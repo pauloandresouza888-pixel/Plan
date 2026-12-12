@@ -214,7 +214,7 @@ export class FishingSim {
       tension: 0.34,
       progress: 0.05,
       time: 0,
-      maxTime: 20,
+      maxTime: 22,
       diff,
       pulling: false,
       pullT: 0,
