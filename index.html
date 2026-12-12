@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Obra Torta</title>
+    <meta name="description" content="Simulador de obra com caminhão e escavadeira: escave terra, carregue e despeje." />
+    <!-- Instalável como app (PWA) no iPhone/iPad e no Android. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#3f8ed6" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <!-- iOS: sem estas tags o ícone abre no Safari, com barra de endereço. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Obra Torta" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <!-- Estilos mínimos da tela de carregamento: precisam aparecer antes do JS carregar. -->
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #79b5e0; }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; touch-action: none; }
+      #loading {
+        position: fixed; inset: 0; z-index: 100;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 14px; background: linear-gradient(#79b5e0, #a8d8f0);
+        font-family: system-ui, -apple-system, sans-serif; color: #12314d;
+        text-align: center; padding: 24px; box-sizing: border-box;
+      }
+      #loading h1 { margin: 0; font-size: 42px; letter-spacing: 1px; }
+      #loading p { margin: 0; font-size: 16px; }
+      #loading .bar { width: min(320px, 80vw); height: 12px; border-radius: 6px; background: #ffffff88; overflow: hidden; }
+      #loading .bar > div { height: 100%; width: 10%; background: #f5a623; transition: width .3s; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="loading">
+      <h1>Obra Torta</h1>
+      <div class="bar"><div id="loading-bar"></div></div>
+      <p id="loading-text">Carregando...</p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
