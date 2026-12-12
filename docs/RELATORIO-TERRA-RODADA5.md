@@ -232,6 +232,27 @@ Números: `npm run check` **142 testes, 0 falhas**; `check:earth` 1,270 m³
 escavados, 59 grãos (0,33 m³) na concha, despeja 47 → 0, volume 4 215,188 m³
 invariante, malha fechada.
 
+## 3h. Rodada 10: a bancada de imagem passou a ver o campo do jogo
+
+A "cratera escura" que aparecia no alto do monte não era do jogo: era da
+**bancada**. Ela exportava só uma grade de alturas (`surfaceY`, que é quantizado
+em voxels de 0,25 m) e remontava o terreno a partir dela — a fração da célula do
+topo se perdia e uma célula cheia em 40 % virava buraco de um voxel inteiro na
+imagem.
+
+Agora o `bench:terra` exporta o **campo de preenchimento cru** de um recorte de
+12 × 12 m em volta do monte (48 × 48 × 40 células, ~98 KB em base64) e a bancada
+de imagem desenha exatamente o mesmo campo que o jogo usa. Resultado: monte
+contínuo, sem cratera e sem fresta (0 frestas na contagem de pixels); o relevo
+que se vê é o relevo real, com os torrões assentados.
+
+Também aproxima a câmera do monte (2,6 m de altura, alvo no pé do monte): a
+0,5–0,75 m de altura e 1,8 m de raio, o monte só aparece de perto.
+
+Números de física seguem os da rodada 9 (mesmo campo, mesma mistura): mediana de
+3 sementes, raio 1,80 m, altura 0,75 m, **22°** de repouso no despejo de 2,0 m e
+17–24° no de 0,8 m.
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de

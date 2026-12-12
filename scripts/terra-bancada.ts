@@ -351,6 +351,38 @@ async function measurePile(drop: number, seeds: number[], exportGrid: boolean) {
         '.tmp/monte-height.json',
         JSON.stringify({ extent, steps, base: world.terrain.heightAt?.(0, 0) ?? 0, grid }),
       );
+      // Além da altura, exporta o **campo de preenchimento** de um recorte de
+      // 12 × 12 m em volta do monte. A malha desenhada a partir da altura perde
+      // a fração da célula do topo e inventa buraco onde a célula está só
+      // parcialmente cheia (era a "cratera" escura que aparecia na imagem);
+      // com o campo cru a bancada de imagem mostra exatamente a superfície do
+      // jogo.
+      {
+        const field = world.soil.field;
+        const cropCells = 48; // 12 m
+        const fx = field.nx;
+        const fy = field.ny;
+        const cx0 = Math.floor(fx / 2) - cropCells / 2;
+        const cz0 = Math.floor(fx / 2) - cropCells / 2;
+        const bytes = new Uint8Array(cropCells * cropCells * fy);
+        for (let k = 0; k < cropCells; k++) {
+          for (let j = 0; j < fy; j++) {
+            for (let i2 = 0; i2 < cropCells; i2++) {
+              const value = field.fill[((cz0 + k) * fy + j) * fx + (cx0 + i2)] ?? 0;
+              bytes[(k * fy + j) * cropCells + i2] = Math.round((value / 65535) * 255);
+            }
+          }
+        }
+        writeFileSync(
+          '.tmp/monte-field.json',
+          JSON.stringify({
+            cells: cropCells,
+            ny: fy,
+            cellSize: field.cellSize,
+            fillBase64: Buffer.from(bytes).toString('base64'),
+          }),
+        );
+      }
     }
     world.dispose();
   }

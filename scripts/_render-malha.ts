@@ -17,17 +17,59 @@ import { SoilMesher } from '../src/world/soilMesh';
 import { SOIL_CONFIG } from '../src/config/terra';
 import { createSoilTextures } from '../src/render/soilTexture';
 
-const field = new SoilField({
-  areaSize: 40,
-  cellSize: SOIL_CONFIG.cellSize,
-  depthCells: SOIL_CONFIG.depthCells,
-  originY: SOIL_CONFIG.originY,
-});
+const makeField = (areaSize: number, depthCells = SOIL_CONFIG.depthCells): SoilField =>
+  new SoilField({
+    areaSize,
+    cellSize: SOIL_CONFIG.cellSize,
+    depthCells,
+    originY: SOIL_CONFIG.originY,
+  });
+let field = makeField(40);
 // `MONTE=1` renderiza o monte despejado exportado pelo `bench:terra`
 // (superfície real do campo depois de 2 m³ de terra cair).
 let height = (x: number, z: number): number => 0.35 + 0.22 * Math.sin(x * 0.35) * Math.cos(z * 0.4);
 const MONTE = process.env.MONTE === '1';
-if (MONTE) {
+// `MONTE=1`: usa o **campo de preenchimento** exportado pelo `bench:terra`
+// (recorte de 12 × 12 m em volta do monte). A altura quantizada em voxels não
+// serve: ela inventa buraco onde a célula do topo está só parcialmente cheia.
+const monteField = (() => {
+  if (!MONTE) return null;
+  try {
+    const raw = JSON.parse(readFileSync('.tmp/monte-field.json', 'utf8')) as {
+      cells: number;
+      ny: number;
+      cellSize: number;
+      fillBase64: string;
+    };
+    return { ...raw, bytes: Buffer.from(raw.fillBase64, 'base64') };
+  } catch {
+    return null;
+  }
+})();
+if (MONTE && monteField) {
+  const cells = monteField.cells;
+  // Reconstrói o recorte num SoilField novo; a origem (centro) coincide porque
+  // os dois campos são alinhados à mesma grade de 0,25 m.
+  const crop = new SoilField({
+    areaSize: cells * monteField.cellSize,
+    cellSize: monteField.cellSize,
+    depthCells: monteField.ny,
+    originY: SOIL_CONFIG.originY,
+  });
+  for (let k = 0; k < cells; k++) {
+    for (let j = 0; j < monteField.ny; j++) {
+      for (let i = 0; i < cells; i++) {
+        crop.fill[(k * monteField.ny + j) * cells + i] = Math.round(
+          (monteField.bytes[(k * monteField.ny + j) * cells + i] / 255) * 65535,
+        );
+      }
+    }
+  }
+  // O recorte passa a ser o campo da malha; a origem continua no centro do
+  // mundo, então o monte cai no mesmo lugar da câmera.
+  field = crop;
+} else if (MONTE) {
+  // (compatibilidade) sem o campo exportado, cai no preenchimento por altura
   const raw = readFileSync('.tmp/monte-height.json', 'utf8');
   const data = JSON.parse(raw) as { extent: number; steps: number; base: number; grid: number[] };
   const sample = (grid: number[], steps: number, fx: number, fz: number): number => {
@@ -52,7 +94,8 @@ if (MONTE) {
     return Math.max(0.02, sample(data.grid, data.steps, fx, fz));
   };
 }
-field.fillFromHeight(height);
+// Com o campo exportado, o preenchimento já veio do jogo: não sobrescreve.
+if (!(MONTE && monteField)) field.fillFromHeight(height);
 
 // mordida da concha: varre a "caixa da concha" por um arco, como o corte real
 // faz com a trajetória dos dentes (corte parcial por célula, não tudo-ou-nada).
@@ -146,8 +189,8 @@ const TOP = process.env.TOP === '1';
 const CLOSE = process.env.CLOSE === '1';
 // MONTE: câmera perto do monte despejado — a 11 m de distância um monte de
 // 0,5 m some no meio do canteiro e a imagem não mostra nada.
-const eye = TOP ? [-3, 13, 3.0001] : CLOSE ? [4.6, 1.9, 1.6] : MONTE ? [3.8, 1.9, 3.2] : [11, 7.5, 11];
-const target = TOP ? [-3, 0.2, 3] : CLOSE ? [2.2, 0.15, -1.0] : MONTE ? [0, 0.3, 0] : [1.2, 0.2, -0.6];
+const eye = TOP ? [-3, 13, 3.0001] : CLOSE ? [4.6, 1.9, 1.6] : MONTE ? [2.6, 1.5, 2.4] : [11, 7.5, 11];
+const target = TOP ? [-3, 0.2, 3] : CLOSE ? [2.2, 0.15, -1.0] : MONTE ? [0, 0.35, 0] : [1.2, 0.2, -0.6];
 const fov = (42 * Math.PI) / 180;
 const sub = (a: number[], b: number[]): number[] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: number[], b: number[]): number[] => [
