@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PONTO ZERO — Operação ao Anoitecer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="vignette"></div>
+    <div id="damageVignette"></div>
+
+    <div id="minimapWrap">
+      <div class="panel-title">MAPA TÁTICO</div>
+      <canvas id="minimap" width="200" height="200"></canvas>
+    </div>
+
+    <div id="waveInfo">
+      <div id="waveLabel">ONDA 1</div>
+      <div id="enemiesLeft">inimigos restantes: 0</div>
+    </div>
+
+    <div id="scoreWrap">
+      <div class="panel-title">PONTUAÇÃO</div>
+      <div id="score">0</div>
+    </div>
+
+    <div id="killfeed"></div>
+
+    <div id="healthWrap">
+      <div class="panel-title">INTEGRIDADE</div>
+      <div class="barOuter"><div id="healthBar" class="barInner"></div></div>
+      <div id="healthNum">100</div>
+    </div>
+
+    <div id="ammoWrap">
+      <div id="weaponName">FUZIL ACR</div>
+      <div id="ammo"><span id="ammoMag">30</span> <span class="ammoSep">/</span> <span id="ammoReserve">180</span></div>
+      <div id="reloadHint" class="hidden">PRESSIONE R PARA RECARGA</div>
+    </div>
+
+    <div id="crosshair">
+      <span class="ch ch-t"></span><span class="ch ch-b"></span>
+      <span class="ch ch-l"></span><span class="ch ch-r"></span>
+      <span class="ch-dot"></span>
+    </div>
+    <div id="hitmarker" class="hidden">
+      <span class="hm hm1"></span><span class="hm hm2"></span>
+      <span class="hm hm3"></span><span class="hm hm4"></span>
+    </div>
+
+    <div id="scopeOverlay" class="hidden">
+      <div class="scope-ring"></div>
+      <div class="scope-line scope-h"></div>
+      <div class="scope-line scope-v"></div>
+    </div>
+
+    <div id="waveBanner" class="hidden"></div>
+    <div id="announcement" class="hidden"></div>
+    <div id="sprintHint">SHIFT PARA CORRER · ESPAÇO PARA PULAR</div>
+  </div>
+
+  <!-- MENU PRINCIPAL -->
+  <div id="menu" class="overlay">
+    <div class="overlay-bg"></div>
+    <div class="overlay-content">
+      <div class="game-kicker">OPERAÇÃO AO ANOITECER</div>
+      <h1 class="game-title">PONTO<span class="title-accent">ZERO</span></h1>
+      <p class="game-sub">FPS militar original para navegador — sobreviva às ondas inimigas no complexo deserto.</p>
+
+      <div class="controls-grid">
+        <div><b>W A S D</b><span>mover</span></div>
+        <div><b>MOUSE</b><span>olhar / mirar</span></div>
+        <div><b>CLIQUE ESQ.</b><span>atirar</span></div>
+        <div><b>CLIQUE DIR.</b><span>mirar (ADS)</span></div>
+        <div><b>R</b><span>recarregar</span></div>
+        <div><b>1 / 2 / 3</b><span>trocar arma</span></div>
+        <div><b>SHIFT</b><span>correr</span></div>
+        <div><b>ESPAÇO</b><span>pular</span></div>
+        <div><b>ESC</b><span>pausar</span></div>
+      </div>
+
+      <button id="btnStart" class="btn-main">▶&nbsp; ENTRAR EM COMBATE</button>
+      <div id="touchWarning" class="hidden">⚠ Este jogo precisa de teclado e mouse (recomendado em desktop).</div>
+      <div class="disclaimer">Jogo 100% original, criado para este projeto — sem conteúdo de terceiros.</div>
+    </div>
+  </div>
+
+  <!-- PAUSA -->
+  <div id="pause" class="overlay hidden">
+    <div class="overlay-bg dim"></div>
+    <div class="overlay-content">
+      <h2 class="overlay-title">PAUSADO</h2>
+      <p class="game-sub">O combate aguarda seu retorno, soldado.</p>
+      <button id="btnResume" class="btn-main">▶&nbsp; CONTINUAR</button>
+      <button id="btnRestartPause" class="btn-ghost">↻&nbsp; REINICIAR PARTIDA</button>
+    </div>
+  </div>
+
+  <!-- GAME OVER -->
+  <div id="gameover" class="overlay hidden">
+    <div class="overlay-bg dim"></div>
+    <div class="overlay-content">
+      <h2 class="overlay-title danger">VOCÊ CAIU</h2>
+      <p class="game-sub">O complexo foi tomado. Revise seus números e volte ao campo.</p>
+      <div class="stats-grid">
+        <div class="stat"><span class="stat-label">PONTUAÇÃO</span><span class="stat-value" id="statScore">0</span></div>
+        <div class="stat"><span class="stat-label">ONDAS</span><span class="stat-value" id="statWaves">0</span></div>
+        <div class="stat"><span class="stat-label">ABATES</span><span class="stat-value" id="statKills">0</span></div>
+        <div class="stat"><span class="stat-label">HEADSHOTS</span><span class="stat-value" id="statHeadshots">0</span></div>
+        <div class="stat"><span class="stat-label">PRECISÃO</span><span class="stat-value" id="statAccuracy">0%</span></div>
+        <div class="stat"><span class="stat-label">PONTOS / ABATE</span><span class="stat-value" id="statKpm">0</span></div>
+      </div>
+      <button id="btnRestart" class="btn-main">↻&nbsp; JOGAR NOVAMENTE</button>
+    </div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js"
+    }
+  }
+  </script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

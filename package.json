@@ -1,0 +1,12 @@
+{
+  "name": "ponto-zero",
+  "version": "1.0.0",
+  "description": "PONTO ZERO — FPS militar original para navegador, inspirado no gênero de shooters militares arcade",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000 --bind 0.0.0.0"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}
