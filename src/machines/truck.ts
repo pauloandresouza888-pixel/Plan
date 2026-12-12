@@ -36,7 +36,7 @@ const WHEEL_FORCE = 6500; // N·m por roda
 const BRAKE_FORCE = 9000;
 const ROLLING_FORCE = 40;
 const STEER_FORCE = 9000;
-const BED_FORCE = 22000;
+const BED_FORCE = 60000;
 
 const CHASSIS_Y = 1.15;
 const AXLE_Z_FRONT = -1.5;
@@ -100,8 +100,10 @@ export class Truck extends Machine {
     );
     this.chassis = chassis;
     this.physics.createCollider(
+      // Chassi de 3,9 t (antes 1,6 t): caminhão leve de verdade. Com a massa
+      // antiga, uma concha de terra caída de lado empurrava o caminhão inteiro.
       RAPIER.ColliderDesc.cuboid(1.0, 0.35, 2.3)
-        .setDensity(250)
+        .setDensity(600)
         .setFriction(0.55)
         .setCollisionGroups(group),
       chassis,
@@ -143,8 +145,9 @@ export class Truck extends Machine {
     );
     this.bed = bed;
     this.physics.createCollider(
+      // Caçamba de ~950 kg (antes 150 kg: chapa de papel, ela voava com a terra).
       RAPIER.ColliderDesc.cuboid(1.05, 0.3, 1.7)
-        .setDensity(35)
+        .setDensity(220)
         .setFriction(0.9)
         .setCollisionGroups(group),
       bed,
@@ -189,7 +192,10 @@ export class Truck extends Machine {
       parent: chassis,
       child: bed,
       breakGroup: 'bed',
-      forceLimit: 70000,
+      // 700 kN de limite: uma carga de 0,5 m³ caindo de 2 m chega à caçamba com
+      // ~300 kN de pico, e o limite antigo de 70 kN fazia a caçamba ceder no
+      // lugar (parecia que o caminhão desmontava ao receber terra).
+      forceLimit: 700000,
       subtreeMass: bed.mass(),
     });
 
@@ -326,7 +332,7 @@ export class Truck extends Machine {
         parent: chassis,
         child: hub,
         breakGroup: `wheel-${label}`,
-        forceLimit: 80000,
+        forceLimit: 400000,
         subtreeMass: assemblyMass,
       });
       this.addLink({
@@ -336,7 +342,7 @@ export class Truck extends Machine {
         parent,
         child: wheel,
         breakGroup: `wheel-${label}`,
-        forceLimit: 30000,
+        forceLimit: 150000,
         subtreeMass: WHEEL_MASS,
       });
       if (steering && knuckle) {
@@ -347,7 +353,7 @@ export class Truck extends Machine {
           parent: hub,
           child: knuckle,
           breakGroup: `wheel-${label}`,
-          forceLimit: 30000,
+          forceLimit: 150000,
           subtreeMass: KNUCKLE_MASS + WHEEL_MASS,
         });
       }

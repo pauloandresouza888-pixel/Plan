@@ -390,6 +390,58 @@ Estado da suíte depois das três frentes: **142 → 143 checagens, todas passan
 (`check:earth` continua com o volume de 4 215,188 m³ invariante; `check:operacao`
 confere a sujeira nas sapatas da rodada 14).
 
+## 3n. Rodada 16: a máquina deixou de ser de isopor
+
+O relato do jogador: *"a máquina parece que é de isopor, eu vou pegar a terra e a
+máquina não vem; ela tem força para tirar a terra do chão. E o caminhão está
+desmontando quando jogo terra nele."* Três causas, três correções.
+
+**1. A terra não empurrava a concha de volta.** O corte removia volume do campo
+de voxels e não aplicava **nenhuma** reação: a concha atravessava o chão como se
+fosse água. Agora `SoilSystem.dig()` acumula o volume removido no passo e aplica
+um impulso **no meio da borda de corte**, contra o sentido em que os dentes
+varreram (`SOIL_CONFIG.digResistance` = 22 000 N·s/m³, teto de 26 kN). Com a
+taxa de escavação de 0,8 m³/s isso dá ~17 kN de reação contínua — é a terra
+empurrando a máquina, e não um número decorativo: o impulso é aplicado no ponto
+do dente, então vira torque na caçamba, no braço e na lança, e a máquina
+balança/esforça. Medido depois da mudança: 0,763 m³ escavados em 7,5 s de
+manobra (antes da reação: 1,270 m³) — a máquina ficou **mais lenta no corte**,
+que é exatamente o efeito pedido (antes ela arava sem esforço).
+
+**2. A máquina era leve demais.** Massas multiplicadas: chassi 600 → 1500 de
+densidade (5,0 → 12,4 t), torre 200 → 600 (1,0 → 3,2 t), lança e braço
+120 → 300, caçamba 720 → 900. Os motores das juntas subiram junto, senão o
+conjunto pesado não levantava: lança 140 → 200 kN·m, braço 120 → 170, concha
+60 → 90, giro 60 → 100. As esteiras também: tração 20 → 42 kN, freio 22 → 46,
+lateral 14 → 26 (com o peso antigo a máquina mal saía do lugar e a checagem
+"esteira junta terra" chegou a dar 0 %).
+
+**3. Caminhão "desmontando".** Caçamba basculante de **150 kg** (densidade 35)
+com dobradiça de 22 kN: qualquer carga caída fazia a caçamba ceder no lugar e
+parecer solta do chassi. Subiu para ~950 kg (densidade 220), o chassi de 1,6
+para 3,9 t e a dobradiça de 22 para 60 kN. A checagem nova "Caminhão não
+desmonta quando cai terra na caçamba" aplica o impulso de uma concha cheia
+(4 kN·s) e mede o deslocamento da caçamba **no referencial do chassi**: 0,14 m.
+Ressalva honesta: repeti o teste com o limite antigo da dobradiça (70 kN) e com
+a caçamba leve, e o deslocamento não piorou de forma clara (0,14 m / 0,07 m) —
+ou seja, o teste sintético **não reproduz** o defeito que o jogador viu. O que
+mudou de fato é massa e força da dobradiça, que é a explicação provável; se
+ainda aparecer peça voando no jogo, falta reproduzir com um despejo real em cima
+do caminhão (a bancada hoje não faz isso).
+
+**4. De quebra: a pá maior.** A caçamba ia de 1,10 × 0,90 × 0,90 m (meias
+medidas 0,55 / 0,45 / 0,45) para 1,20 × 1,00 × 1,00 m — ~35 % mais volume
+interno; a checagem de operação passou de 0,79 para
+1,15 m³ removidos no mesmo gesto e a concha segura 0,30 m³ de terra no colo
+(53 grãos).
+
+**5. Correção de banco (a checagem de sujeira era frágil).** `compactAt`
+devolvia só as células que **mudavam de degrau** de compactação. Com o chão já
+marcado, ela devolvia 0 e a sapata parava de se sujar mesmo pisando em terra —
+a checagem "Esteira junta terra" caiu de 52 % para 0 % sem nada ter mudado na
+sujeira. Agora devolve as células de terra **encostadas**, e a sujeira satura em
+0,75 (barro com aço aparecendo, como na foto).
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
@@ -405,7 +457,8 @@ confere a sujeira nas sapatas da rodada 14).
   em 0,75 m, teto da bancada).
 - **A concha se enterra em 1 de 3 sementes** da bancada (esforço 784 %, 0/5
   ciclos cortando): o gesto roteirizado desce até morder e, se pegar terra
-  solta, afunda em vez de cortar.
+  solta, afunda em vez de cortar. A reação de corte da §3n torna isso mais
+  provável, não menos: o número de ciclos da bancada precisa ser remedido.
 - WebGL, FPS e toque reais continuam **sem medição** neste ambiente: o que há é
   CPU da textura (~110 ms uma vez) e da malha (~1 ms por chunk).
 - A foto tem **sombra de contato** de torrão (contato do grão com o chão) e

@@ -91,7 +91,10 @@ export class SoilField {
     const cz = this.cellFromWorldZ(z);
     if (cx < 0 || cz < 0 || cx >= this.nx || cz >= this.nz) return 0;
     const reach = Math.max(1, Math.round(radius / this.cellSize));
-    let changed = 0;
+    // Devolve quantas células de terra a sapata **encostou** — não só as que
+    // mudaram de degrau de compactação. Antes, com o chão já saturado de marcas,
+    // o retorno virava 0 e a sapata deixava de se sujar mesmo pisando em terra.
+    let touched = 0;
     for (let dz = -reach; dz <= reach; dz++) {
       for (let dx = -reach; dx <= reach; dx++) {
         const gx = cx + dx;
@@ -102,6 +105,7 @@ export class SoilField {
         for (let cy = this.ny - 1; cy >= 0; cy--) {
           const index = base + cy * this.nx;
           if (!this.isSolidIndex(index)) continue;
+          touched++;
           const previous = this.compaction[index];
           if (previous >= 255) break;
           const next = Math.min(255, previous + amount);
@@ -109,13 +113,12 @@ export class SoilField {
           // Só suja o chunk em degraus: compactar a cada quadro sujaria a fila.
           if (Math.floor(next / 48) !== Math.floor(previous / 48)) {
             this.markChunkAtCell(index);
-            changed++;
           }
           break;
         }
       }
     }
-    return changed;
+    return touched;
   }
 
   /** Compactação da célula (0..255). */

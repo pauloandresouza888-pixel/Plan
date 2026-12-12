@@ -45,6 +45,15 @@ export interface SoilConfig {
   /** Recuo das paredes da concha na hora de escavar (m). */
   readonly bucketMargin: number;
   /**
+   * Reação do corte (N·s por m³ de terra removida): a terra que sai da frente
+   * dos dentes **empurra a concha de volta**. Sem isso a máquina não sentia a
+   * terra — ara a terra como se fosse isopor e não balançava. O impulso é
+   * aplicado no meio da borda de corte, contra o sentido da varredura.
+   */
+  readonly digResistance: number;
+  /** Teto da reação de corte (N), para não travar a máquina no chão duro. */
+  readonly digResistanceMax: number;
+  /**
    * Raio da faixa de corte em volta da **trajetória dos dentes** (m). O corte
    * segue os pontos da borda de corte transformados pela pose real da concha,
    * de um passo para o outro; esta faixa é a espessura de material que a borda
@@ -175,6 +184,8 @@ export const SOIL_CONFIG: SoilConfig = {
 
   digRate: 0.8,
   bucketMargin: 0.05,
+  digResistance: 22000,
+  digResistanceMax: 26000,
   cutRadius: 0.24,
   maxCutCellsPerStep: 10,
   maxDirtyChunks: 10,

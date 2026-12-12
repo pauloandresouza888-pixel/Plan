@@ -114,6 +114,12 @@ export class SoilSystem {
   private readonly spawnPos = new THREE.Vector3();
   private readonly relative = new THREE.Vector3();
   private readonly candidates: number[] = [];
+  /** Sentido da varredura dos dentes neste passo (mundo, só xz). */
+  private readonly reactionDir = new THREE.Vector3();
+  private readonly reactionPoint = new THREE.Vector3();
+  private readonly movement: THREE.Vector3[] = [];
+  /** Impulso de reação do corte no último passo (N·s) — diagnóstico. */
+  reactionImpulse = 0;
   /** Células que a casca da concha está penetrando (liberação imediata). */
   private readonly penetrating: number[] = [];
   /** Última altura da concha, para saber se ela está subindo ou descendo. */
@@ -290,6 +296,10 @@ export class SoilSystem {
 
     const candidates = this.candidates;
     candidates.length = 0;
+    // Reação do corte acumulada neste passo (m³) e sentido da varredura.
+    let reactionVolume = 0;
+    this.reactionDir.set(0, 0, 0);
+    this.reactionImpulse = 0;
 
     // ---------- 1. trajetória real dos dentes ----------
     // A borda de corte do passo anterior até a deste passo. É o que substitui a
@@ -299,12 +309,19 @@ export class SoilSystem {
       sweep.cur[i].copy(tool.edge[i]).applyMatrix4(this.m4);
     }
     this.pathSegments.length = 0;
+    if (!sweep.valid) {
+      // Primeiro passo: sem trajetória anterior, nenhum dente se moveu ainda.
+      for (const move of this.movement) move.set(0, 0, 0);
+    }
     if (sweep.valid) {
       for (let i = 0; i < sweep.cur.length; i++) {
         const a = sweep.prev[i];
         const b = sweep.cur[i];
         // Um pouco além do raio: a célula da borda entra na lista e sai pela
         // metade (ver `cutCoverage`).
+        // Sentido do movimento deste dente (usado na reação de corte).
+        const move = this.movement[i] ?? (this.movement[i] = new THREE.Vector3());
+        move.subVectors(b, a);
         this.sweepCut(a, b, tool.cutRadius + SOIL_CONFIG.cellSize, candidates);
         if (a.distanceToSquared(b) > 1e-8) {
           this.pathSegments.push(a.x, a.y, a.z, b.x, b.y, b.z);
@@ -347,6 +364,7 @@ export class SoilSystem {
       const volume = field.removeCellIndex(index);
       if (volume <= 0) continue;
       clearedVolume += volume;
+      reactionVolume += volume;
       cut++;
       this.dugCells.push(index);
       this.dugTotal += volume;
@@ -371,6 +389,7 @@ export class SoilSystem {
         const volume = field.removeCellIndex(index);
         if (volume <= 0) continue;
         clearedVolume += volume;
+        reactionVolume += volume;
         this.dugCells.push(index);
         this.dugTotal += volume;
         this.emitMaterial(volume, index, tool);
@@ -413,12 +432,54 @@ export class SoilSystem {
       const volume = field.removeVolumeIndex(index, wanted);
       if (volume <= 0) continue;
       this.digAcc -= volume;
+      reactionVolume += volume;
       cut++;
       this.dugCells.push(index);
       this.dugTotal += volume;
       this.emitMaterial(volume, index, tool);
     }
     if (this.digAcc < 0) this.digAcc = 0;
+
+    // ---------- 3. reação: a terra empurra a concha de volta ----------
+    // Sem isto a máquina arava a terra como isopor: a concha entrava e saía sem
+    // esforço nenhum e nada balançava. O impulso vai no meio da borda de corte,
+    // contra o sentido em que os dentes varreram a terra, com teto de força.
+    if (reactionVolume > 1e-6 && !stalled) {
+      this.reactionDir.set(0, 0, 0);
+      for (let i = 0; i < sweep.cur.length; i += 1) {
+        const move = this.movement[i];
+        if (move) this.reactionDir.add(move);
+      }
+      this.reactionDir.y = 0;
+      if (this.reactionDir.lengthSq() < 1e-8) {
+        this.reactionDir.copy(tool.center).applyMatrix4(this.m4);
+        this.reactionDir.y = this.pos.y;
+        this.reactionDir.sub(this.pos);
+        this.reactionDir.y = 0;
+      }
+      if (this.reactionDir.lengthSq() > 1e-8) {
+        this.reactionDir.normalize();
+        const impulse = Math.min(
+          reactionVolume * SOIL_CONFIG.digResistance,
+          SOIL_CONFIG.digResistanceMax * dt,
+        );
+        // Ponto de aplicação: média dos dentes deste passo (o torque é real,
+        // então a lança esforça em vez de só empurrar o corpo inteiro).
+        this.reactionPoint.set(0, 0, 0);
+        for (let i = 0; i < sweep.cur.length; i++) this.reactionPoint.add(sweep.cur[i]);
+        this.reactionPoint.multiplyScalar(1 / Math.max(1, sweep.cur.length));
+        body.applyImpulseAtPoint(
+          {
+            x: -this.reactionDir.x * impulse,
+            y: 0,
+            z: -this.reactionDir.z * impulse,
+          },
+          { x: this.reactionPoint.x, y: this.reactionPoint.y, z: this.reactionPoint.z },
+          true,
+        );
+        this.reactionImpulse = impulse;
+      }
+    }
   }
 
   /**

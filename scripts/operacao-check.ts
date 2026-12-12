@@ -711,6 +711,36 @@ console.log('\n=== 8. SEM NaN E SEM REGRESSÃO NO CAMINHÃO ===');
     `andou ${truckMoved.toFixed(2)} m em 2,5 s`,
   );
 
+  // Terra caindo na caçamba: 0,5 m³ a ~5 m/s chega com ~4 kN·s. Antes o limite
+  // da dobradiça (70 kN) era vencido e a caçamba cedia no lugar — o caminhão
+  // parecia desmontar quando o jogador despejava terra nele.
+  const bed = rig2.truck.bedBody;
+  const chassis = rig2.truck.chassisBody;
+  const relBefore = (() => {
+    const b = bed.translation();
+    const c = chassis.translation();
+    return { x: b.x - c.x, y: b.y - c.y, z: b.z - c.z };
+  })();
+  const angleBefore = rig2.truck.bedAngle();
+  bed.applyImpulse({ x: 0, y: -4000, z: 0 }, true);
+  rig2.step(90);
+  const relAfter = (() => {
+    const b = bed.translation();
+    const c = chassis.translation();
+    return { x: b.x - c.x, y: b.y - c.y, z: b.z - c.z };
+  })();
+  const bedShift = Math.hypot(
+    relAfter.x - relBefore.x,
+    relAfter.y - relBefore.y,
+    relAfter.z - relBefore.z,
+  );
+  const angleAfter = rig2.truck.bedAngle();
+  check(
+    'Caminhão não desmonta quando cai terra na caçamba',
+    bedShift < 0.35 && Math.abs(angleAfter - angleBefore) < 0.45,
+    `caçamba andou ${bedShift.toFixed(2)} m no chassi, ângulo ${((Math.abs(angleAfter - angleBefore) * 180) / Math.PI).toFixed(0)}°`,
+  );
+
   let bad = 0;
   const finite = (v: number): boolean => Number.isFinite(v);
   for (const body of rig2.excavator.allBodies()) {

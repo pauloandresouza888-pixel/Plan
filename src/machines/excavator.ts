@@ -41,10 +41,10 @@ import { scoopShellGeometry } from '../render/scoop';
  * 0,6 m do chão, sem conseguir encostar. 140/120/60 kN·m seguram o próprio peso
  * e ainda estolam antes de romper (medido em `check:operacao`).
  */
-const BOOM_FORCE = 140000;
-const ARM_FORCE = 120000;
-const BUCKET_FORCE = 60000;
-const SLEW_FORCE = 60000; // torque de giro da torre (kN·m reais são ainda maiores)
+const BOOM_FORCE = 200000;
+const ARM_FORCE = 170000;
+const BUCKET_FORCE = 90000;
+const SLEW_FORCE = 100000; // torque de giro da torre (kN·m reais são ainda maiores)
 
 const BOOM_SPEED = 0.85; // rad/s
 const ARM_SPEED = 1.05;
@@ -59,21 +59,21 @@ const SLEW_SPEED = 1.25;
 const TRACK_GAUGE = 1.05; // distância do centro da base até cada esteira (m)
 const TRACK_CONTACT_DROP = 0.43; // altura do ponto de contato abaixo do centro (m)
 const MAX_TRACK_SPEED = 1.5; // m/s (~5,4 km/h, velocidade de escavadeira)
-const TRACK_FORCE = 20000; // tração máxima por esteira (N)
+const TRACK_FORCE = 42000; // tração máxima por esteira (N)
 const TRACK_GAIN = 24000; // N por m/s de erro de velocidade
 const TRACK_BRAKE_GAIN = 34000; // freio ao soltar o comando (N por m/s)
-const TRACK_BRAKE_FORCE = 22000; // limite do freio por esteira (N)
+const TRACK_BRAKE_FORCE = 46000; // limite do freio por esteira (N)
 const TRACK_LATERAL_GAIN = 9000; // resistência à deriva lateral (N por m/s)
-const TRACK_LATERAL_FORCE = 14000;
+const TRACK_LATERAL_FORCE = 26000;
 const TRACK_YAW_DAMPING = 7000; // N·m por rad/s (evita rodar para sempre)
 
 const BASE_CENTER_Y = 0.47; // centro da base já assentado no chão
 const UPPER_OFFSET = 1.28; // altura da torre acima do centro da base
 
 // Caçamba como concha aberta (medidas em metros, espaço local da peça).
-const BUCKET_HALF_X = 0.55;
-const BUCKET_HALF_Y = 0.45;
-const BUCKET_HALF_Z = 0.45;
+const BUCKET_HALF_X = 0.6;
+const BUCKET_HALF_Y = 0.5;
+const BUCKET_HALF_Z = 0.5;
 const BUCKET_WALL = 0.06;
 const BUCKET_FLOOR = 0.12;
 
@@ -204,7 +204,7 @@ export class Excavator extends Machine {
     // máquina não sai do lugar sobre o chão escavável).
     this.physics.createCollider(
       RAPIER.ColliderDesc.roundCuboid(1.36, 0.41, 1.86, 0.04)
-        .setDensity(600)
+        .setDensity(1500)
         .setFriction(0.1)
         // Regra `Min`: sem isso o Rapier combina o atrito do chassi com o do
         // terreno (média) e o valor final ficava alto o bastante para segurar
@@ -324,7 +324,7 @@ export class Excavator extends Machine {
     this.upper = upper;
     this.physics.createCollider(
       RAPIER.ColliderDesc.cuboid(1.25, 0.35, 1.5)
-        .setDensity(200)
+        .setDensity(600)
         .setFriction(0.8)
         .setCollisionGroups(group),
       upper,
@@ -383,7 +383,7 @@ export class Excavator extends Machine {
     this.boom = boom;
     this.physics.createCollider(
       RAPIER.ColliderDesc.cuboid(0.28, 0.32, 1.6)
-        .setDensity(120)
+        .setDensity(300)
         .setFriction(0.7)
         .setCollisionGroups(group),
       boom,
@@ -453,7 +453,7 @@ export class Excavator extends Machine {
     this.arm = arm;
     this.physics.createCollider(
       RAPIER.ColliderDesc.cuboid(0.24, 0.26, 1.3)
-        .setDensity(120)
+        .setDensity(300)
         .setFriction(0.7)
         .setCollisionGroups(group),
       arm,
@@ -510,7 +510,7 @@ export class Excavator extends Machine {
     const fx = BUCKET_HALF_X;
     const fy = BUCKET_HALF_Y;
     const fz = BUCKET_HALF_Z;
-    const bucketDensity = 720;
+    const bucketDensity = 900;
     this.bucketColliders.length = 0;
     const bucketShapes: Array<{ desc: RAPIER.ColliderDesc; x: number; y: number; z: number }> = [
       { desc: RAPIER.ColliderDesc.cuboid(fx, BUCKET_FLOOR / 2, fz), x: 0, y: -fy + BUCKET_FLOOR / 2, z: 0 },
@@ -632,7 +632,7 @@ export class Excavator extends Machine {
       breakGroup: 'boom',
       forceLimit: 380000,
       subtreeMass: boomMass + armMass + bucketMass,
-      // Alívio da lança: BOOM_FORCE 140 kN·m ÷ braço de 4 m.
+      // Alívio da lança: BOOM_FORCE 200 kN·m ÷ braço de 4 m.
       reliefForce: 35000,
     });
     this.addLink({
@@ -644,7 +644,7 @@ export class Excavator extends Machine {
       breakGroup: 'arm',
       forceLimit: 320000,
       subtreeMass: armMass + bucketMass,
-      // Alívio do braço: ARM_FORCE 120 kN·m ÷ braço de 3 m.
+      // Alívio do braço: ARM_FORCE 170 kN·m ÷ braço de 3 m.
       reliefForce: 40000,
     });
     this.addLink({
@@ -656,7 +656,7 @@ export class Excavator extends Machine {
       breakGroup: 'bucket',
       forceLimit: 550000,
       subtreeMass: bucketMass,
-      // Alívio da concha: BUCKET_FORCE 60 kN·m ÷ braço de 1 m.
+      // Alívio da concha: BUCKET_FORCE 90 kN·m ÷ braço de 1 m.
       reliefForce: 60000,
     });
 
@@ -1042,8 +1042,10 @@ export class Excavator extends Machine {
    * aço. O tom da sapata é tingido por instância (setColorAt).
    */
   soilOnTracks(touched: number, dt: number): void {
-    if (touched > 0) this.trackDirt = Math.min(1, this.trackDirt + dt * 0.55);
-    else this.trackDirt = Math.max(0, this.trackDirt - dt * 0.18);
+    // Teto de 0,75: a sapata fica barrenta mas não vira um bloco de barro —
+    // na foto ainda se vê aço entre a terra.
+    if (touched > 0) this.trackDirt = Math.min(0.75, this.trackDirt + dt * 0.22);
+    else this.trackDirt = Math.max(0, this.trackDirt - dt * 0.14);
     const shoes = this.shoesMesh;
     if (!shoes) return;
     const steel = new THREE.Color(0x383a42);
