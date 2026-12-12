@@ -234,7 +234,7 @@ export class SoilParticles {
       .setCollisionGroups(SOIL_GROUPS);
     this.physics.createCollider(collider, body);
 
-    const volume = sphereVolume(radius * SOIL_CONFIG.grainVisualScale);
+    const volume = sphereVolume(radius * SOIL_CONFIG.grainColliderScale);
     this.grains.push({ body, radius, volume, rest: 0 });
     this.grainVolumeTotal += volume;
     this.stats.spawned++;
@@ -497,13 +497,15 @@ export class SoilParticles {
     const half = clod.volume / 2;
     const spread = 0.06;
     if (half >= SOIL_CONFIG.clodMinVolume * 0.5) {
-      this.spawnClod(x + spread, y, z, vx, vy + 0.2, vz, half, 3);
-      this.spawnClod(x - spread, y, z, vx, vy + 0.2, vz, half, 3);
+      // Se um dos dois não couber (orçamento/capacidade), o volume daquela
+      // metade é contado como perda em vez de sumir em silêncio.
+      if (!this.spawnClod(x + spread, y, z, vx, vy + 0.2, vz, half, 3)) this.stats.losses += half;
+      if (!this.spawnClod(x - spread, y, z, vx, vy + 0.2, vz, half, 3)) this.stats.losses += half;
     } else {
       // Torrão já pequeno: vira dois grãos (continua conservando o volume).
       const radius = radiusForSphereVolume(half);
-      this.spawnGrain(x + spread, y, z, vx, vy + 0.2, vz, radius);
-      this.spawnGrain(x - spread, y, z, vx, vy + 0.2, vz, radius);
+      if (!this.spawnGrain(x + spread, y, z, vx, vy + 0.2, vz, radius)) this.stats.losses += sphereVolume(radius);
+      if (!this.spawnGrain(x - spread, y, z, vx, vy + 0.2, vz, radius)) this.stats.losses += sphereVolume(radius);
     }
   }
 
@@ -518,7 +520,10 @@ export class SoilParticles {
     const field = this.field;
     if (x < field.originX || z < field.originZ) return false;
     if (x >= field.originX + field.areaSize || z >= field.originZ + field.areaSize) return false;
-    if (y < field.originY || y > field.topY) return false;
+    // Um grão que caiu para dentro do terreno continua sendo terra: ele é
+    // absorvido na coluna (mais fundo que a base, vira perda por limites em
+    // `cullOutOfBounds`, mas dentro do mapa ele volta a ser voxel).
+    if (y < field.originY - 1 || y > field.topY) return false;
     return y <= field.surfaceY(x, z) + 0.8;
   }
 

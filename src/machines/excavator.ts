@@ -90,6 +90,20 @@ export class Excavator extends Machine {
   private readonly terrain: Terrain;
   private readonly pistons: Piston[] = [];
   private readonly toolList: DigTool[] = [];
+  /**
+   * Válvula de retenção **física** (não cinemática): com a alavanca solta, cada
+   * junta recebe um servo de posição limitado pela pressão — é o que uma válvula
+   * de centro fechado faz. O alvo é o ângulo do instante em que a alavanca foi
+   * solta, e a força máxima continua sendo a do cilindro: sem pressão (motor
+   * desligado) o servo não segura nada e a lança desce pelo próprio peso.
+   */
+  private readonly hold = {
+    boom: { angle: 0, active: false },
+    arm: { angle: 0, active: false },
+    bucket: { angle: 0, active: false },
+  };
+  private readonly holdQuatA = new THREE.Quaternion();
+  private readonly holdQuatB = new THREE.Quaternion();
   /** Colisores da concha: voltam ao grupo normal se a junta romper. */
   private readonly bucketColliders: RAPIER.Collider[] = [];
   /** Alavanca de comando acionada neste quadro (só então a concha escava). */
@@ -288,7 +302,7 @@ export class Excavator extends Machine {
     this.boomJoint.setLimits(-0.95, 1.35);
     this.boomJoint.configureMotorModel(RAPIER.MotorModel.ForceBased);
     this.boomJoint.setMotorMaxForce(BOOM_FORCE);
-    this.boomJoint.configureMotorVelocity(0, 200000);
+    this.boomJoint.configureMotorVelocity(0, 2000000);
 
     // ---------- braço ----------
     const arm = this.physics.createBody(
@@ -331,7 +345,7 @@ export class Excavator extends Machine {
     this.armJoint.setLimits(-1.9, 0.9);
     this.armJoint.configureMotorModel(RAPIER.MotorModel.ForceBased);
     this.armJoint.setMotorMaxForce(ARM_FORCE);
-    this.armJoint.configureMotorVelocity(0, 140000);
+    this.armJoint.configureMotorVelocity(0, 1400000);
 
     // ---------- caçamba ----------
     const bucket = this.physics.createBody(
@@ -433,6 +447,8 @@ export class Excavator extends Machine {
       breakGroup: 'slew',
       forceLimit: 400000,
       subtreeMass: upper.mass() + boomMass + armMass + bucketMass,
+      // Alívio do giro: Slew torque 60 kN·m ÷ braço de 4 m.
+      reliefForce: 15000,
     });
     this.addLink({
       partId: 'boom',
@@ -443,6 +459,8 @@ export class Excavator extends Machine {
       breakGroup: 'boom',
       forceLimit: 380000,
       subtreeMass: boomMass + armMass + bucketMass,
+      // Alívio da lança: BOOM_FORCE 140 kN·m ÷ braço de 4 m.
+      reliefForce: 35000,
     });
     this.addLink({
       partId: 'arm',
@@ -453,6 +471,8 @@ export class Excavator extends Machine {
       breakGroup: 'arm',
       forceLimit: 320000,
       subtreeMass: armMass + bucketMass,
+      // Alívio do braço: ARM_FORCE 120 kN·m ÷ braço de 3 m.
+      reliefForce: 40000,
     });
     this.addLink({
       partId: 'bucket',
@@ -463,6 +483,8 @@ export class Excavator extends Machine {
       breakGroup: 'bucket',
       forceLimit: 550000,
       subtreeMass: bucketMass,
+      // Alívio da concha: BUCKET_FORCE 60 kN·m ÷ braço de 1 m.
+      reliefForce: 60000,
     });
 
     // ---------- pistões visuais ----------
@@ -522,8 +544,9 @@ export class Excavator extends Machine {
     // ---------- hidráulica ----------
     const running = this.engine.running;
     // Com o motor ligado, força e velocidade acompanham a pressão hidráulica;
-    // desligado resta só o peso e um resíduo, como numa máquina morta.
-    const hydraulic = running ? 0.45 + 0.55 * this.engine.pressure : 0.12;
+    // desligado resta só um resíduo de 5 % — insuficiente para segurar a lança,
+    // então o conjunto desce pelo próprio peso, como numa máquina morta.
+    const hydraulic = running ? 0.45 + 0.55 * this.engine.pressure : 0.05;
 
     // Escavar exige motor ligado, pressão e comando de corte (lança/braço/concha).
     // Alavanca solta não remove terra: era o que fazia a máquina afundar sozinha.
@@ -539,23 +562,65 @@ export class Excavator extends Machine {
     // Sem válvula de retenção cinemática: alavanca solta = motor com alvo de
     // velocidade zero e força limitada pela pressão. A lança e o braço descem
     // pelo próprio peso, como numa máquina de verdade.
-    if (this.boomJoint.isValid()) {
+    if (this.boomJoint.isValid() && this.upper && this.boom) {
       this.boomJoint.setMotorMaxForce(BOOM_FORCE * hydraulic);
-      this.boomJoint.configureMotorVelocity(controls.boom * BOOM_SPEED * hydraulic, 200000);
+      this.driveJoint(this.boomJoint, this.upper, this.boom, controls.boom, BOOM_SPEED, 2e6, this.hold.boom, hydraulic);
     }
-    if (this.armJoint.isValid()) {
+    if (this.armJoint.isValid() && this.boom && this.arm) {
       this.armJoint.setMotorMaxForce(ARM_FORCE * hydraulic);
-      this.armJoint.configureMotorVelocity(controls.arm * ARM_SPEED * hydraulic, 140000);
+      this.driveJoint(this.armJoint, this.boom, this.arm, controls.arm, ARM_SPEED, 1.4e6, this.hold.arm, hydraulic);
     }
-    if (this.bucketJoint.isValid()) {
+    if (this.bucketJoint.isValid() && this.arm && this.bucket) {
       this.bucketJoint.setMotorMaxForce(BUCKET_FORCE * hydraulic);
       // Sinal invertido de propósito: no eixo da concha, positivo "fecha" a
       // boca girando os dentes para **cima/para dentro** (o gesto de encher), e
       // negativo abre a boca para despejar. Sem a inversão o botão "fechar"
       // girava os dentes para baixo, a concha empurrava a terra para fora e
       // subia vazia.
-      this.bucketJoint.configureMotorVelocity(-controls.bucket * BUCKET_SPEED * hydraulic, 60000);
+      this.driveJoint(this.bucketJoint, this.arm, this.bucket, -controls.bucket, BUCKET_SPEED, 6e4, this.hold.bucket, hydraulic);
     }
+  }
+
+  /**
+   * Comando de uma junta: alavanca fora do neutro = motor de velocidade;
+   * alavanca solta = servo de posição no ângulo em que ela parou (válvula de
+   * centro fechado), com a **mesma** força máxima do cilindro. É por isso que,
+   * com o motor desligado, a força cai a 12 % e a lança desce pelo próprio peso.
+   */
+  private driveJoint(
+    joint: RAPIER.UnitImpulseJoint,
+    parent: RigidBody,
+    child: RigidBody,
+    command: number,
+    speed: number,
+    damping: number,
+    memory: { angle: number; active: boolean },
+    hydraulic: number,
+  ): void {
+    if (Math.abs(command) > 0.01) {
+      memory.active = false;
+      joint.configureMotorVelocity(command * speed * hydraulic, damping);
+      return;
+    }
+    if (!memory.active) {
+      memory.angle = this.jointAngleX(parent, child);
+      memory.active = true;
+    }
+    // Rigidez alta com força limitada: segura o peso, mas cede sob sobrecarga.
+    joint.configureMotorPosition(memory.angle, 2e7, 2e6);
+  }
+
+  /**
+   * Ângulo relativo entre dois corpos em torno do eixo X (o eixo de todas as
+   * juntas da máquina). Serve só para o servo de retenção saber onde segurar:
+   * é uma medida, não um travamento — quem aplica força é o motor da junta,
+   * limitado pela pressão.
+   */
+  private jointAngleX(parent: RigidBody, child: RigidBody): number {
+    const p = parent.rotation();
+    const c = child.rotation();
+    const q = this.holdQuatA.set(p.x, p.y, p.z, p.w).invert().multiply(this.holdQuatB.set(c.x, c.y, c.z, c.w));
+    return 2 * Math.atan2(q.x, q.w);
   }
 
   /**
@@ -755,6 +820,15 @@ export class Excavator extends Machine {
   }
 
   /** Caixa interna da concha: é o que a terra escavável enxerga. */
+  /**
+   * Geometria da concha para **medir** (volume, grãos dentro), sem o portão de
+   * operação: com a alavanca solta a máquina não escava, mas o que já está
+   * dentro da concha continua lá e precisa ser contado.
+   */
+  get bucketTools(): readonly DigTool[] {
+    return this.toolList;
+  }
+
   override get digTools(): readonly DigTool[] {
     // Máquina com junta rompida não escava: sem isso o braço caído arrastaria a
     // concha pelo chão comendo o canteiro inteiro.

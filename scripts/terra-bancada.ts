@@ -30,6 +30,13 @@ import { resolveQuality } from '../src/core/device';
 import { DEFAULT_SEED, Rng } from '../src/core/rng';
 import { SOIL_CONFIG } from '../src/config/terra';
 
+// Testes e bancada: sem teto de tempo por quadro na reconstrução de chunks.
+// No jogo o teto (2 ms no celular) é o que segura o pico; num teste ele faz o
+// resultado depender da máquina que roda, e duas execuções do mesmo gesto dão
+// números diferentes. Aqui a verdade é a geometria, não o relógio.
+Object.assign(SOIL_CONFIG, { maxRebuildMs: { low: Infinity, medium: Infinity, high: Infinity } });
+
+
 const DT = 1 / 60;
 
 // Comparação controlada: bancada roda com a densidade do args (padrão = config).

@@ -70,6 +70,16 @@ export interface JointLinkOptions {
   breakGroup: string;
   /** Limite em newtons. */
   forceLimit: number;
+  /**
+   * Força máxima que a hidráulica consegue entregar **neste** pino (torque do
+   * cilindro ÷ braço de alavanca), em newtons. A parcela de contato da
+   * estimativa é limitada por ela: numa máquina real a válvula de alívio sangra
+   * o excesso, então o pino não vê o pico de uma batida — ele vê, no máximo, o
+   * que o cilindro empurra. Sem esse teto a estimativa de contato (que inclui o
+   * impulso de correção de penetração do solver) acusava 6,9 MN num pino que a
+   * máquina nem consegue carregar.
+   */
+  reliefForce?: number;
   /** Massa da peça + subárvore pendurada nela. */
   subtreeMass: number;
 }
@@ -88,6 +98,7 @@ export class JointLink {
   readonly breakGroup: string;
   readonly forceLimit: number;
   readonly subtreeMass: number;
+  readonly reliefForce?: number;
   readonly parent: RigidBody;
   readonly child: RigidBody;
   joint: ImpulseJoint;
@@ -114,6 +125,7 @@ export class JointLink {
     this.breakGroup = opts.breakGroup;
     this.forceLimit = opts.forceLimit;
     this.subtreeMass = opts.subtreeMass;
+    this.reliefForce = opts.reliefForce;
   }
 
   /**
@@ -136,7 +148,8 @@ export class JointLink {
     this.prevValid = true;
 
     const inertial = this.subtreeMass * accelY;
-    const contact = physics.contactLoad(this.child);
+    const raw = physics.contactLoad(this.child);
+    const contact = this.reliefForce === undefined ? raw : Math.min(raw, this.reliefForce);
     const instant = inertial + contact;
     this.instantEffort = instant;
 

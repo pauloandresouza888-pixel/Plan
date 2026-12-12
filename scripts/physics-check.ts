@@ -23,9 +23,17 @@ import { Terrain } from '../src/world/terrain';
 import { Truck } from '../src/machines/truck';
 import { Excavator } from '../src/machines/excavator';
 import { DieselEngine } from '../src/machines/dieselEngine';
+import { SOIL_CONFIG } from '../src/config/terra';
 import { createMachineState } from '../src/core/gameState';
 import { EventBus } from '../src/core/events';
 import { NEUTRAL_CONTROLS, type MachineControls } from '../src/machines/machine';
+
+// Testes e bancada: sem teto de tempo por quadro na reconstrução de chunks.
+// No jogo o teto (2 ms no celular) é o que segura o pico; num teste ele faz o
+// resultado depender da máquina que roda, e duas execuções do mesmo gesto dão
+// números diferentes. Aqui a verdade é a geometria, não o relógio.
+Object.assign(SOIL_CONFIG, { maxRebuildMs: { low: Infinity, medium: Infinity, high: Infinity } });
+
 
 const DT = 1 / 60;
 let failures = 0;

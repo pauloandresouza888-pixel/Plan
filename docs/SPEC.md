@@ -267,18 +267,31 @@ Os cursos atuais vieram de medição (ver `docs/TESTES.md`, seção da correçã
 Etapa 2): com os limites antigos a lança não descia o suficiente para apoiar a
 concha (0,03 m em 2 s) e o braço não recolhia.
 
-**Válvula de retenção (medida).** Soltar a alavanca com a lança levantada
-derrubava a concha de 4,44 m para 3,05 m em 1 s: o motor de velocidade zero não
-segurava o peso. Agora, alavanca no centro, a junta passa a ter um curso
-bloqueado em torno do ângulo em que foi solta (`±0,06 rad`) — é a válvula de
-retenção do cilindro. Com ela, a concha assenta menos de 0,35 m e para.
+**Válvula de centro fechado (medida).** Soltar a alavanca com a lança levantada
+derrubava a concha de 4,44 m para 3,05 m em 1 s: motor de velocidade com alvo
+zero é amortecedor fraco, não freio. Agora a alavanca solta troca o motor de
+velocidade por um **servo de posição** (`configureMotorPosition`) no ângulo em
+que a alavanca parou, com rigidez 2×10⁷ e amortecimento 2×10⁶ — a válvula de
+centro fechado de verdade: o óleo não entra nem sai e a junta fica onde estava.
+Medido (`scripts/_probe-juntas.ts`, 60 Hz, 2 s): alavanca solta ⇒ lança
+73,0 → 73,1°, concha 8,22 → 8,23 m (parada); motor desligado ⇒ lança
+73,3° → 11,1°, concha 8,24 → 3,14 m (desce pelo próprio peso, como máquina
+morta). Rigidez 2×10⁶ ced 1,5° com o peso da lança — por isso 2×10⁷.
 
-**Válvula de alívio (dano).** Junta sem velocidade de rotação e sem choque
-(variação de velocidade < 2 m/s no passo) é considerada travada no batente: o
-esforço é aliviado e **não acumula dano**. Foi o que impedia a concha de quebrar
-presa no chão. O critério de ruptura continua sendo por tempo, nunca por pico de
-um passo: impacto ≥ 2,4× o limite por 0,1 s, ou sobrecarga ≥ 1,15× por 1,5 s
-(`src/physics/jointMonitor.ts`).
+**Válvula de alívio (medida, no pino).** O esforço do pino é uma estimativa:
+massa do conjunto × aceleração + carga de contato ÷ passo. A parcela de contato
+inclui o impulso de correção de penetração do solver, que não é força de pino —
+numa escavação real ela acusava **6,9 MN** no giro e 2,4 MN na concha, num
+pino que a máquina não tem força para carregar. Numa máquina de verdade a
+válvula de alívio sangra o excesso: o pino vê, no máximo, o que o cilindro
+empurra. Por isso a parcela de contato é limitada por `reliefForce` (torque do
+cilindro ÷ braço de alavanca: giro 15 kN, lança 35 kN, braço 40 kN, concha
+60 kN). Não há isenção de dano: a parcela inercial continua inteira e o critério
+de ruptura continua por tempo, nunca por pico de um passo — impacto ≥ 2,4× o
+limite por 0,1 s, ou sobrecarga ≥ 1,15× por 1,5 s
+(`src/physics/jointMonitor.ts`). Efeito medido: escavando com as duas alavancas
+o esforço máximo caiu de 6,9 MN para 24 kN no giro e de 2,4 MN para 63 kN na
+concha; 5 ciclos e o gesto de corte terminam com **0 juntas rompidas**.
 
 Duas decisões que vieram de teste:
 
@@ -371,22 +384,25 @@ Forças e limites da escavadeira (mudaram na Etapa 2 para caber terra na concha)
 | Junta | Força do motor | Limite de ruptura |
 | --- | --- | --- |
 | Giro (torre) | 60 000 N·m | 400 000 N |
-| Lança | 90 000 N·m | 380 000 N |
-| Braço | 80 000 N·m | 320 000 N |
-| Caçamba | 45 000 N·m | 550 000 N |
+| Lança | 140 000 N·m | 380 000 N |
+| Braço | 120 000 N·m | 320 000 N |
+| Caçamba | 60 000 N·m | 550 000 N |
 
 Motivo: uma concha cheia (0,4 m³ de solo) pesa ~700 kg a 6 m da torre (~50 kN·m);
 com as forças antigas (30/22/15 kN·m) a máquina não levantava a concha cheia e
-afundava escavando. O limite da caçamba é 1,5× o pico medido escavando carregado
-(367 kN) — terra muito além disso continua rompendo a junta, como o marco pede.
+afundava escavando. Os limites de pino (400/380/320/550 kN) ficam acima do que a
+hidráulica consegue entregar no pino: sobrecarga vira **estol**, não ruptura —
+medido, 5 ciclos de escavação terminam com 0 juntas rompidas e esforço máximo de
+63 kN na concha. A junta só rompe por **impacto inercial** (queda, batida), que
+é o caminho exercitado em `check:physics`.
 Máquina com junta rompida **para de escavar**.
 
 ### Partículas (grãos)
 
 | Item | Valor padrão |
 | --- | --- |
-| Raio de configuração | 0,15 – 0,19 m (`grainRadiusMin` / `grainRadiusMax`) |
-| Raio **físico** | 0,108 – 0,137 m = configuração × 0,72 (`grainColliderScale` = `grainVisualScale`) |
+| Raio do grão = raio **físico** | 0,108 – 0,137 m (`grainRadiusMin` / `grainRadiusMax`) |
+| Fatores de escala | `grainColliderScale` = `grainVisualScale` = **1** — não existe raio de desenho diferente do raio do corpo |
 | Corpo | esfera dinâmica, rotação travada (`lockGrainRotation`) |
 | Densidade | 1.800 kg/m³ — massa = densidade × volume do corpo (9,5–19,3 kg por grão) |
 | Atrito / restituição | 0,35 (regra de combinação **mínimo**) / 0 |
@@ -400,6 +416,11 @@ colisor, e o volume (e portanto a massa, na densidade da config) sai desse mesmo
 raio. Antes havia três números diferentes — raio 0,15–0,19, colisor 0,72 × raio e
 desenho 0,38 × raio — e o corpo ocupava 1/8 do volume que dizia carregar: a
 concha aceitava 1,6 m³ de terra num caixote de 0,6 m³ e o material virava bloco.
+Na rodada 3 o fator 0,72 foi **absorvido no próprio raio**: os dois fatores são 1
+e o raio da config (0,108–0,137 m) é o raio do corpo. Motivo medido: o fator era
+aplicado duas vezes na quebra de torrão (o volume caía para 0,72³ = 37 % a cada
+divisão), e essa era a origem dos 8–10 % de volume que sumiam sem constar em
+`losses`.
 
 ### Torrões
 

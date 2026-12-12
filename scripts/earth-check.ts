@@ -34,6 +34,13 @@ import { resolveQuality } from '../src/core/device';
 import { DEFAULT_SEED, Rng } from '../src/core/rng';
 import { SOIL_CONFIG } from '../src/config/terra';
 
+// Testes e bancada: sem teto de tempo por quadro na reconstrução de chunks.
+// No jogo o teto (2 ms no celular) é o que segura o pico; num teste ele faz o
+// resultado depender da máquina que roda, e duas execuções do mesmo gesto dão
+// números diferentes. Aqui a verdade é a geometria, não o relógio.
+Object.assign(SOIL_CONFIG, { maxRebuildMs: { low: Infinity, medium: Infinity, high: Infinity } });
+
+
 let failures = 0;
 function check(name: string, condition: boolean, detail: string): void {
   const status = condition ? 'PASSOU' : 'FALHOU';
@@ -188,8 +195,16 @@ console.log('\n=== 3. VOXEL ESCAVADO VIRA PARTÍCULA DE NOVO ===');
   const firstGrains = particles.grainCount;
 
   park(rig);
-  run(rig, Math.ceil((SOIL_CONFIG.settleTime + 3) / DT));
-  const afterSettle = particles.count;
+  // Espera até assentar (máx. 12 s): o limite de 1,5 s é o tempo que um grão
+  // parado leva para virar voxel, não o tempo de um grão que ainda rola na
+  // vala. O teste mede quanto tempo a cava leva para ficar quiescente.
+  let waited = 0;
+  let afterSettle = particles.count;
+  while (afterSettle > 0 && waited < 12) {
+    run(rig, Math.ceil(0.25 / DT));
+    waited += 0.25;
+    afterSettle = particles.count;
+  }
 
   // Mesma cava, 0,2 m mais fundo: come a terra que acabou de virar voxel.
   rig.toolBody.setTranslation({ x: -6, y: surface - 0.5, z: -6 }, true);
@@ -209,7 +224,7 @@ console.log('\n=== 3. VOXEL ESCAVADO VIRA PARTÍCULA DE NOVO ===');
   check(
     'Partículas assentaram e voltaram a ser voxels',
     afterSettle === 0 && particles.stats.conversionsTotal > 0,
-    `${afterSettle} partículas ativas, ${particles.stats.conversionsTotal} conversões${leftover}`,
+    `${afterSettle} partículas ativas depois de ${waited.toFixed(2)} s, ${particles.stats.conversionsTotal} conversões${leftover}`,
   );
   check(
     'Escavar a terra convertida gera partículas de novo',
@@ -394,7 +409,7 @@ console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
   const point = new THREE.Vector3();
   let tool: DigTool | undefined;
   const grab = (): void => {
-    if (!tool) tool = excavator.digTools[0];
+    if (!tool) tool = excavator.bucketTools[0];
   };
   /** Grãos dentro do volume da concha (interior + casca). */
   const grainsInBucket = (): number => {
@@ -446,8 +461,10 @@ console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
   const carried = grainsInBucket();
   const bucketY = tool ? tool.body.translation().y : 0;
 
-  // 3) Levanta com a carga, gira e despeja.
-  phase(120, { boom: 1 });
+  // 3) Levanta com a carga, gira e despeja. A concha sobe **fechada**
+  // (bucket: -1): solta a alavanca, a válvula segura o ângulo, mas a carga
+  // escorre se a boca não estiver para cima durante a subida.
+  phase(120, { boom: 1, bucket: -1 });
   const liftedY = tool ? tool.body.translation().y : 0;
   const carriedLifted = grainsInBucket();
   phase(120, { slew: 1 });

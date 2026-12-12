@@ -559,3 +559,18 @@ npm run dev -- --host  # abrir no desktop e no celular pela rede
 
 Para os checklists manuais: marcar cada linha com ✅ / ⚠️ / ❌ conforme observar,
 e anotar aparelho, navegador e versão na linha correspondente.
+
+**Rodada 3 (12/12/2026):** o fator 0,72 foi absorvido no próprio raio. Os dois
+fatores (`grainColliderScale`, `grainVisualScale`) passaram a **1** e
+`grainRadiusMin/Max` = **0,108 / 0,137 m** é o raio **físico** do corpo. Motivo
+medido: na quebra de torrão o raio físico era multiplicado de novo por 0,72, e
+cada divisão perdia 1 − 0,72³ = 63 % do volume — origem dos 8–10 % que sumiam
+sem constar em `losses`. Medição de bancada depois da correção:
+
+```
+r config 0,108 m → corpo r=0,108 · colisor r=0,108 · desenho r=0,108 · 0,0053 m³ · 9,5 kg
+r config 0,137 m → corpo r=0,137 · colisor r=0,137 · desenho r=0,137 · 0,0108 m³ · 19,4 kg
+densidade efetiva 1.800 kg/m³
+```
+
+Detalhes em `docs/RELATORIO-CORRECAO-ETAPA2-RODADA3.md`.

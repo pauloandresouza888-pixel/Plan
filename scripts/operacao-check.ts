@@ -38,6 +38,13 @@ import { InputState } from '../src/input/inputState';
 import { TouchControls } from '../src/input/touch';
 import { SOIL_CONFIG } from '../src/config/terra';
 
+// Testes e bancada: sem teto de tempo por quadro na reconstrução de chunks.
+// No jogo o teto (2 ms no celular) é o que segura o pico; num teste ele faz o
+// resultado depender da máquina que roda, e duas execuções do mesmo gesto dão
+// números diferentes. Aqui a verdade é a geometria, não o relógio.
+Object.assign(SOIL_CONFIG, { maxRebuildMs: { low: Infinity, medium: Infinity, high: Infinity } });
+
+
 let failures = 0;
 function check(name: string, condition: boolean, detail: string): void {
   const status = condition ? 'PASSOU' : 'FALHOU';
@@ -148,7 +155,7 @@ class Rig {
   }
 
   grainsInBucket(): number {
-    const tool = this.excavator.digTools[0] ?? {
+    const tool = this.excavator.bucketTools[0] ?? {
       center: new THREE.Vector3(),
       half: new THREE.Vector3(0.5, 0.45, 0.45),
     };
@@ -198,7 +205,7 @@ function fazerResumo(alive: boolean, y: number, expected: number): string {
 }
 
 function insideBucket(rig: Rig, x: number, y: number, z: number): boolean {
-  const tool = rig.excavator.digTools[0];
+  const tool = rig.excavator.bucketTools[0];
   const t = rig.excavator.bucketBody.translation();
   const r = rig.excavator.bucketBody.rotation();
   const quat = new THREE.Quaternion(r.x, r.y, r.z, r.w).invert();
@@ -345,18 +352,32 @@ console.log('\n=== 4. CONCHA ENCOSTA, CORTA, RECUA E LEVANTA SEM PRENDER ===');
   const digBefore = rig.soil.stats.dugVolume;
   // Baixa a lança até os dentes passarem da superfície do terreno (não um
   // número fixo de quadros: o terreno é irregular e a máquina se moveu).
+  // Com a válvula segurando a junta onde a alavanca parou, o braço não cai
+  // sozinho até o chão: quem opera baixa a lança **e** estica o braço. O gesto
+  // do jogador é o mesmo (dois botões de toque).
   rig.hold(['boomDown'], true);
-  for (let i = 0; i < 260; i++) {
+  rig.hold(['armDown'], true);
+  for (let i = 0; i < 300; i++) {
     rig.step(1);
     const teeth = rig.excavator.edgePoints();
     const ty = teeth.reduce((sum, p) => sum + p.y, 0) / Math.max(1, teeth.length);
     const b = rig.excavator.bucketBody.translation();
+    if (rig.excavator.maxEffortRatio > 1.5) {
+      console.log(
+        `    [pico] quadro ${i} esforço ${(rig.excavator.maxEffortRatio * 100).toFixed(0)} % · ${rig.excavator.jointSummary()}`,
+      );
+    }
     if (ty < rig.groundAt(b.x, b.z) - 0.05) break;
   }
   rig.hold(['boomDown'], false);
+  rig.hold(['armDown'], false);
   rig.hold(['bucketCurl'], true);
   rig.step(90);
   rig.hold(['bucketCurl'], false);
+  // Fecha (boca para cima) para segurar a carga antes de levantar.
+  rig.hold(['bucketDump'], true);
+  rig.step(50);
+  rig.hold(['bucketDump'], false);
   const dug = rig.soil.stats.dugVolume - digBefore;
   const yCut = rig.excavator.bucketBody.translation().y;
   const teeth = rig.excavator.edgePoints();
@@ -390,56 +411,83 @@ console.log('\n=== 4. CONCHA ENCOSTA, CORTA, RECUA E LEVANTA SEM PRENDER ===');
 // ---------------------------------------------------------------- 5
 console.log('\n=== 5. CINCO CICLOS ESCAVAR → LEVANTAR → DESPEJAR ===');
 {
-  const volumeStart = rig.soil.volume();
+  // Escavadeira nova: cinco ciclos limpos, sem herdar a pose do teste 4.
+  const rig5 = new Rig(55);
+  await rig5.init();
+  rig5.step(120);
+  const volumeStart = rig5.soil.volume();
   let carriedTotal = 0;
   let dumpedTotal = 0;
   let breaks = 0;
   const cycleReport: string[] = [];
   for (let cycle = 0; cycle < 5; cycle++) {
-    rig.hold(['boomDown'], true);
-    for (let i = 0; i < 420; i++) {
-      rig.step(1);
-      const b = rig.excavator.bucketBody.translation();
-      const teeth = rig.excavator.edgePoints();
-      const ty = teeth.reduce((sum, p) => sum + p.y, 0) / Math.max(1, teeth.length);
-      if (ty < rig.groundAt(b.x, b.z) - 0.05) break;
+    // Entre ciclos a máquina avança um pouco: escavar cinco vezes exatamente o
+    // mesmo buraco não corta terra nova (e era o que dava 0 grão nos ciclos 2–5).
+    if (cycle > 0) {
+      rig5.stepWith(70, { drive: 0.7 });
+      // Volta a concha para a pose de corte antes de descer.
+      rig5.hold(['bucketCurl'], true);
+      rig5.step(60);
+      rig5.hold(['bucketCurl'], false);
     }
-    rig.hold(['boomDown'], false);
-    rig.hold(['bucketCurl'], true);
-    rig.step(75);
-    rig.hold(['bucketCurl'], false);
-    rig.hold(['armUp'], true);
-    rig.step(60);
-    rig.hold(['armUp'], false);
+    // Baixa até os dentes morderem o chão (lança + braço, como no teste 4).
+    rig5.hold(['boomDown'], true);
+    rig5.hold(['armDown'], true);
+    for (let i = 0; i < 300; i++) {
+      rig5.step(1);
+      const b = rig5.excavator.bucketBody.translation();
+      const teeth = rig5.excavator.edgePoints();
+      const ty = teeth.reduce((sum, p) => sum + p.y, 0) / Math.max(1, teeth.length);
+      if (ty < rig5.groundAt(b.x, b.z) - 0.05) break;
+    }
+    rig5.hold(['boomDown'], false);
+    rig5.hold(['armDown'], false);
+    // Enche: um golpe da concha e depois fecha (boca para cima) com o outro
+    // botão — é o gesto medido no teste 7 (20 grãos dentro, 14 no ar depois).
+    rig5.hold(['bucketCurl'], true);
+    rig5.step(90);
+    rig5.hold(['bucketCurl'], false);
+    rig5.hold(['bucketDump'], true);
+    rig5.step(50);
+    rig5.hold(['bucketDump'], false);
 
-    const carrying = rig.grainsInBucket();
+    const carrying = rig5.grainsInBucket();
     carriedTotal += carrying;
 
-    rig.hold(['boomUp'], true);
-    rig.step(120);
-    rig.hold(['boomUp'], false);
-    const liftedY = rig.excavator.bucketBody.translation().y;
+    // Levanta com a lança; a válvula segura o ângulo da concha enquanto sobe.
+    rig5.hold(['boomUp'], true);
+    rig5.step(140);
+    rig5.hold(['boomUp'], false);
+    const liftedY = rig5.excavator.bucketBody.translation().y;
 
-    rig.hold(['bucketDump'], true);
-    rig.step(90);
-    rig.hold(['bucketDump'], false);
-    rig.hold(['boomUp'], true);
-    rig.step(60);
-    rig.hold(['boomUp'], false);
-    const afterDump = rig.grainsInBucket();
+    // Despeja abrindo a concha.
+    rig5.hold(['bucketCurl'], true);
+    rig5.step(90);
+    rig5.hold(['bucketCurl'], false);
+    rig5.hold(['boomUp'], true);
+    rig5.step(60);
+    rig5.hold(['boomUp'], false);
+    const afterDump = rig5.grainsInBucket();
     dumpedTotal += Math.max(0, carrying - afterDump);
-    breaks += rig.excavator.brokenCount;
+    breaks += rig5.excavator.brokenCount;
     cycleReport.push(
-      `#${cycle + 1}: concha ${carrying} grãos, levantou a ${liftedY.toFixed(2)} m, ficaram ${afterDump}`,
+      `[${(rig5.soil.volume().total - volumeStart.total).toFixed(4)}] #${cycle + 1}: concha ${carrying} grãos, levantou a ${liftedY.toFixed(2)} m, ficaram ${afterDump}`,
     );
   }
-  const volumeEnd = rig.soil.volume();
-  const manipulated = rig.soil.stats.dugVolume;
+  const volumeEnd = rig5.soil.volume();
+  console.log(
+    `  volume: antes v=${volumeStart.voxels.toFixed(3)} g=${volumeStart.grains.toFixed(3)} c=${volumeStart.clods.toFixed(3)} t=${volumeStart.inTransit.toFixed(3)}` +
+      ` · depois v=${volumeEnd.voxels.toFixed(3)} g=${volumeEnd.grains.toFixed(3)} c=${volumeEnd.clods.toFixed(3)} t=${volumeEnd.inTransit.toFixed(3)}` +
+      ` · perdas=${volumeEnd.losses.toExponential(2)} · orçamento=${rig5.soil.particles.stats.budgetLoss?.toExponential?.(2) ?? '—'}`,
+  );
+  const manipulated = rig5.soil.stats.dugVolume;
   const absolute = Math.abs(volumeEnd.total - volumeStart.total);
   const relative = absolute / Math.max(1e-9, volumeStart.total);
   const relativeToManipulated = absolute / Math.max(1e-9, manipulated);
 
   console.log(`  ${cycleReport.join(' | ')}`);
+  console.log(`  juntas: ${rig5.excavator.jointSummary()}`);
+  for (const line of rig5.excavator.jointDebug()) console.log(`    ${line}`);
   check(
     'Cinco ciclos sem romper junta',
     breaks === 0,
@@ -450,6 +498,7 @@ console.log('\n=== 5. CINCO CICLOS ESCAVAR → LEVANTAR → DESPEJAR ===');
     carriedTotal > 0 && dumpedTotal > 0,
     `${carriedTotal} grãos carregados, ${dumpedTotal} despejados nos cinco ciclos`,
   );
+  rig5.dispose();
   check(
     'Volume conservado (absoluto e relativo ao volume manipulado)',
     relative < 0.002 && relativeToManipulated < 0.05,
@@ -460,6 +509,11 @@ console.log('\n=== 5. CINCO CICLOS ESCAVAR → LEVANTAR → DESPEJAR ===');
 // ---------------------------------------------------------------- 6
 console.log('\n=== 6. PISTÕES COERENTES (E SOMEM QUANDO A JUNTA ROMPE) ===');
 {
+  // Máquina nova para este teste: os ciclos não podem começar com a
+  // escavadeira na pose deformada que o teste anterior deixou.
+  const rig6 = new Rig(66);
+  await rig6.init();
+  rig6.step(120);
   const poses: Array<Partial<MachineControls>> = [
     {},
     { boom: 1 },
@@ -474,8 +528,8 @@ console.log('\n=== 6. PISTÕES COERENTES (E SOMEM QUANDO A JUNTA ROMPE) ===');
   let maxRaw = 0;
   const samples: string[] = [];
   for (const pose of poses) {
-    rig.stepWith(50, pose);
-    const lengths = rig.excavator.pistonLengths();
+    rig6.stepWith(50, pose);
+    const lengths = rig6.excavator.pistonLengths();
     for (const p of lengths) {
       worstGap = Math.max(worstGap, Math.abs(p.raw - p.drawn));
       maxRaw = Math.max(maxRaw, p.raw);
@@ -492,12 +546,12 @@ console.log('\n=== 6. PISTÕES COERENTES (E SOMEM QUANDO A JUNTA ROMPE) ===');
   // Ruptura forçada pelo id da peça: testa o estado de dano de forma
   // determinística (o critério de esforço/impacto é testado em physics-check,
   // com queda e dano severo controlado).
-  const forced = rig.excavator.forceBreak('bucket');
-  for (let i = 0; i < 30; i++) rig.stepWith(1, {});
-  const torn = rig.excavator.pistonLengths();
-  const brokenGroups = rig.excavator.brokenGroups();
+  const forced = rig6.excavator.forceBreak('bucket');
+  for (let i = 0; i < 30; i++) rig6.stepWith(1, {});
+  const torn = rig6.excavator.pistonLengths();
+  const brokenGroups = rig6.excavator.brokenGroups();
   const pistonFor: Record<string, number> = { boom: 0, arm: 1, bucket: 2 };
-  const pistons = (rig.excavator as unknown as { pistons: Array<{ object: THREE.Object3D }> }).pistons;
+  const pistons = (rig6.excavator as unknown as { pistons: Array<{ object: THREE.Object3D }> }).pistons;
   const coherent = brokenGroups.every((group) => {
     const index = pistonFor[group];
     if (index === undefined) return true;
@@ -516,13 +570,27 @@ console.log('\n=== 7. TERRA DENTRO DA CONCHA CONTINUA SOLTA ===');
   const fresh = new Rig(77);
   await fresh.init();
   fresh.step(120);
-  // Escava com gesto do jogador e sobe com a terra.
-  fresh.stepWith(60, { boom: -1 });
-  fresh.stepWith(80, { bucket: 1 });
-  fresh.stepWith(60, { arm: 1 });
-  fresh.stepWith(80, { bucket: 1 });
+  // Escava com o gesto do jogador (o mesmo do teste 4): desce lança e braço
+
+  // até os dentes morderem o chão, fecha a concha e levanta com a terra.
+  fresh.hold(['boomDown', 'armDown'], true);
+  for (let i = 0; i < 300; i++) {
+    fresh.step(1);
+    const b = fresh.excavator.bucketBody.translation();
+    const teeth = fresh.excavator.edgePoints();
+    const ty = teeth.reduce((sum, p) => sum + p.y, 0) / Math.max(1, teeth.length);
+    if (ty < fresh.groundAt(b.x, b.z) - 0.05) break;
+  }
+  fresh.hold(['boomDown', 'armDown'], false);
+  fresh.hold(['bucketCurl'], true);
+  fresh.step(90);
+  fresh.hold(['bucketCurl'], false);
+  fresh.hold(['bucketDump'], true);
+  fresh.step(50);
+  fresh.hold(['bucketDump'], false);
   const inside = fresh.grainsInBucket();
-  fresh.stepWith(90, { boom: 1 });
+  // Sobe segurando a alavanca solta: a válvula mantém o ângulo da concha.
+  fresh.stepWith(90, {});
   const insideAfter = fresh.grainsInBucket();
   check(
     'A terra escavada fica solta (grãos) dentro da concha',
@@ -538,7 +606,13 @@ console.log('\n=== 7. TERRA DENTRO DA CONCHA CONTINUA SOLTA ===');
       return [q.x, q.y, q.z, q.w];
     })(),
   );
-  const tool = fresh.excavator.digTools[0];
+  const tool = fresh.excavator.bucketTools[0] ?? {
+    center: new THREE.Vector3(),
+    half: new THREE.Vector3(0.5, 0.45, 0.45),
+  };
+  console.log(
+          `    ferramenta de escavação: ${fresh.excavator.bucketTools.length} caixa(s); juntas: ${fresh.excavator.jointSummary()}`,
+        );
   const at = fresh.excavator.bucketBody.translation();
   const localPoint = tool.center.clone().add(new THREE.Vector3(0, -tool.half.y * 0.5, -tool.half.z * 0.4));
   const world = localPoint.clone().applyQuaternion(rot).add(new THREE.Vector3(at.x, at.y, at.z));

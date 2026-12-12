@@ -67,21 +67,17 @@ export interface SoilConfig {
   readonly grainRadiusMin: number;
   readonly grainRadiusMax: number;
   /**
-   * Fração do raio de configuração que vira **raio físico** do grão.
-   *
-   * `grainRadiusMin/Max` são o tamanho de referência (0,15–0,19 m). O corpo de
-   * verdade tem `fator × raio` — 0,108–0,137 m — e é esse mesmo número que
-   * define desenho, colisor, volume e massa. Não existe mais "volume
-   * representado" maior que o corpo: era isso que fazia a concha aceitar 1,6 m³
-   * de terra num caixote de 0,6 m³ e a terra se comprimir como bloco.
+   * Fator aplicado ao raio do grão no colisor. **Vigente: 1** — o grão não tem
+   * raio "de desenho" e "de colisão": `grainRadiusMin/Max` já são o raio físico,
+   * e o mesmo número define desenho, colisor, volume e massa. Antes havia três
+   * raios diferentes (0,15–0,19 / 0,72× / 0,38×) e o corpo ocupava 37 % do
+   * volume que declarava — a concha aceitava 1,6 m³ num caixote de 0,6 m³.
    */
   readonly grainColliderScale: number;
   readonly clodColliderScale: number;
   /**
-   * Fração do raio usada no desenho do grão/torrão. **Vigente: 1 (sem fator)**
-   * — o que se vê é exatamente o que colide e o que pesa. Massa, volume e
-   * colisor saem do mesmo raio; não existe mais "volume representado" maior
-   * que o corpo.
+   * Fator aplicado ao raio do grão no desenho. **Vigente: 1** — o que se vê é
+   * exatamente o que colide e o que pesa.
    */
   readonly grainVisualScale: number;
   readonly clodVisualScale: number;
@@ -160,13 +156,15 @@ export const SOIL_CONFIG: SoilConfig = {
   maxDirtyChunks: 10,
 
   // Raio físico do grão (m): desenho, colisor, massa e volume usam este mesmo
-  // número. 0,15–0,19 dá torrões de 30–38 cm de diâmetro.
-  grainRadiusMin: 0.15,
-  grainRadiusMax: 0.19,
-  grainColliderScale: 0.72,
+  // número. 0,108–0,137 m = 22–27 cm de diâmetro, um pouco menos que uma célula
+  // de voxel (0,25 m) — é o tamanho de torrão que a concha pode carregar sem
+  // virar bloco.
+  grainRadiusMin: 0.108,
+  grainRadiusMax: 0.137,
+  grainColliderScale: 1,
   clodColliderScale: 1,
   /** Mesmo fator do colisor: o que se vê é exatamente o que colide e pesa. */
-  grainVisualScale: 0.72,
+  grainVisualScale: 1,
   clodVisualScale: 1,
   lockGrainRotation: true,
   solverIterations: 6,

@@ -474,13 +474,13 @@ export class SoilSystem {
   }
 
   private flushSpawns(vx: number, vy: number, vz: number): void {
-    const minGrain = sphereVolume(SOIL_CONFIG.grainRadiusMin * SOIL_CONFIG.grainVisualScale);
+    const minGrain = sphereVolume(SOIL_CONFIG.grainRadiusMin);
     const jitter = SOIL_CONFIG.spawnJitter;
 
     let spawnedThisStep = 0;
     while (this.grainAcc >= minGrain && spawnedThisStep < SOIL_CONFIG.maxSpawnsPerStep) {
       const radius = SOIL_CONFIG.grainRadiusMin + this.rng.next() * (SOIL_CONFIG.grainRadiusMax - SOIL_CONFIG.grainRadiusMin);
-      const volume = sphereVolume(radius * SOIL_CONFIG.grainVisualScale);
+      const volume = sphereVolume(radius);
       if (volume > this.grainAcc) break;
       const jx = (this.rng.next() - 0.5) * jitter;
       const jy = (this.rng.next() - 0.5) * jitter;
