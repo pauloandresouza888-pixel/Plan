@@ -137,8 +137,9 @@ export function createSoilTextures(size = 256): SoilTextures {
       const i = y * size + x;
       const u = x / size;
       const v = y / size;
-      const clod = clodField(u, v, 11, 7);
-      const clodSmall = clodField(u, v, 26, 91);
+      // Terra de obra: a maior parte é **farelo fino**; torrão grande é exceção.
+      const clod = clodField(u, v, 30, 7);
+      const clodSmall = clodField(u, v, 68, 91);
       const patch = periodicNoise(u * 5, v * 5, 5, 11);
       const patchFine = periodicNoise(u * 11, v * 11, 11, 29);
       const grain = periodicNoise(u * 72, v * 72, 72, 37);
@@ -152,11 +153,12 @@ export function createSoilTextures(size = 256): SoilTextures {
       // Grão fino e farelo **não** entram na altura: em 256 px eles viram
       // ruído de normal e a terra fica granulada demais. Eles entram na cor.
       height[i] =
-        clod.height * 0.5 * (0.2 + 0.8 * clodMask) +
-        clodSmall.height * 0.42 +
-        patch * 0.18 +
-        stoneMask * 0.18 +
-        (grain - 0.5) * 0.03;
+        clod.height * 0.34 * (0.15 + 0.85 * clodMask) +
+        clodSmall.height * 0.3 +
+        patch * 0.26 +
+        stoneMask * 0.1 +
+        (grain - 0.5) * 0.05 +
+        (crumb - 0.5) * 0.03;
       tint[i] = clod.height > clodSmall.height * 0.8 ? clod.tint : tint[i] * 0.85 + clodSmall.tint * 0.15;
       wet[i] = Math.min(1, Math.max(0, patch * 0.7 + patchFine * 0.5));
     }
@@ -174,7 +176,7 @@ export function createSoilTextures(size = 256): SoilTextures {
   const lx = lightX / lightLen;
   const ly = lightY / lightLen;
   const lz = lightZ / lightLen;
-  const relief = size * 0.012;
+  const relief = size * 0.008;
 
   const wrapIndex = (value: number, max: number): number => ((value % max) + max) % max;
 
@@ -222,7 +224,7 @@ export function createSoilTextures(size = 256): SoilTextures {
       // Média ~0,62: o albedo final é textura × cor do vértice e a cor do
       // vértice já é escura (0,72/0,60/0,43). Textura sem esse desconto deixava
       // a terra estourada de clara.
-      const value = level * 158;
+      const value = level * 208;
       const r = value * 1.0;
       const g = value * 0.965;
       const b = value * 0.915;

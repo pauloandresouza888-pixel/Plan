@@ -25,23 +25,60 @@ const field = new SoilField({
 const height = (x: number, z: number): number => 0.35 + 0.22 * Math.sin(x * 0.35) * Math.cos(z * 0.4);
 field.fillFromHeight(height);
 
-// mordida da concha: tigela com fração (é o corte parcial de verdade)
+// mordida da concha: varre a "caixa da concha" por um arco, como o corte real
+// faz com a trajetória dos dentes (corte parcial por célula, não tudo-ou-nada).
 const biteX = 2.4;
 const biteZ = -1.6;
-const biteY = height(biteX, biteZ) + 0.12;
-const biteR = 1.5;
+const biteY = height(biteX, biteZ);
+const cutRadius = 0.42;
+const cells = SOIL_CONFIG.cellSize;
+
+// caminho dos dentes: desce rente à parede e recolhe para dentro (arco de concha)
+const path: number[][] = [];
+for (let i = 0; i <= 24; i++) {
+  const t = i / 24;
+  const angle = -0.55 + t * 1.75; // rad: começa para fora/baixo, recolhe
+  path.push([
+    biteX + 0.95 * Math.cos(angle) - 0.15,
+    biteY + 0.75 - 1.35 * t + 0.25 * Math.sin(angle),
+    biteZ + 0.55 - 0.35 * t,
+  ]);
+}
+
+const distToSegment = (px: number, py: number, pz: number, a: number[], b: number[]): number => {
+  const abx = b[0] - a[0];
+  const aby = b[1] - a[1];
+  const abz = b[2] - a[2];
+  const apx = px - a[0];
+  const apy = py - a[1];
+  const apz = pz - a[2];
+  const len2 = abx * abx + aby * aby + abz * abz || 1;
+  let t = (apx * abx + apy * aby + apz * abz) / len2;
+  t = Math.max(0, Math.min(1, t));
+  const dx = apx - abx * t;
+  const dy = apy - aby * t;
+  const dz = apz - abz * t;
+  return Math.hypot(dx, dy, dz);
+};
+
 for (let cz = 0; cz < field.nz; cz++) {
   for (let cy = 0; cy < field.ny; cy++) {
     for (let cx = 0; cx < field.nx; cx++) {
       const index = field.cellIndex(cx, cy, cz);
       const fill = field.fill[index];
       if (fill === 0) continue;
-      const dx = field.cellCenterX(cx) - biteX;
-      const dy = field.cellCenterY(cy) - biteY;
-      const dz = field.cellCenterZ(cz) - biteZ;
-      const d = Math.hypot(dx, dy, dz);
-      if (d > biteR) continue;
-      const coverage = Math.min(1, Math.max(0, (biteR - d) / (SOIL_CONFIG.cellSize * 1.4)));
+      const px = field.cellCenterX(cx);
+      const py = field.cellCenterY(cy);
+      const pz = field.cellCenterZ(cz);
+      // distância até o tubo varrido (menor distância a qualquer segmento)
+      let best = Infinity;
+      for (let i = 0; i < path.length - 1; i++) {
+        const d = distToSegment(px, py, pz, path[i], path[i + 1]);
+        if (d < best) best = d;
+      }
+      if (best > cutRadius + cells) continue;
+      // fração da célula coberta (borda arredondada, como no jogo)
+      const coverage = Math.min(1, Math.max(0, (cutRadius + cells * 0.5 - best) / (cells * 1.45)));
       field.fill[index] = Math.round(fill * (1 - coverage));
     }
   }
@@ -53,7 +90,7 @@ const normals: number[] = [];
 const colors: number[] = [];
 const uvs: number[] = [];
 const indices: number[] = [];
-const all = { p: [] as number[], n: [] as number[], i: [] as number[] };
+const all = { p: [] as number[], n: [] as number[], c: [] as number[], i: [] as number[] };
 for (let c = 0; c < field.chunkCount; c++) {
   positions.length = 0;
   normals.length = 0;
@@ -64,6 +101,7 @@ for (let c = 0; c < field.chunkCount; c++) {
   const base = all.p.length / 3;
   for (let i = 0; i < positions.length; i++) all.p.push(positions[i]);
   for (let i = 0; i < normals.length; i++) all.n.push(normals[i]);
+  for (let i = 0; i < colors.length; i++) all.c.push(colors[i]);
   for (let i = 0; i < indices.length; i++) all.i.push(indices[i] + base);
 }
 
@@ -194,10 +232,10 @@ for (let t = 0; t < N; t++) {
       const lambert = Math.max(0, (sx * light[0] + sy * light[1] + sz * light[2]) / slen);
       const shade = 0.34 + 0.55 * lambert;
       const off = di * 3;
-      // cor do vértice (topo seco 0xc8a06d, fundo 0x8a6134) × textura × luz
-      const vcR = 0.72 + 0.06 * top;
-      const vcG = 0.6 + 0.04 * top;
-      const vcB = 0.43 + 0.02 * top;
+      // cor do vértice interpolada (é o que o jogo multiplica na textura)
+      const vcR = w0 * all.c[ia] + w1 * all.c[ib] + w2 * all.c[ic];
+      const vcG = w0 * all.c[ia + 1] + w1 * all.c[ib + 1] + w2 * all.c[ic + 1];
+      const vcB = w0 * all.c[ia + 2] + w1 * all.c[ib + 2] + w2 * all.c[ic + 2];
       color[off] = Math.min(255, Math.round(texel[0] * vcR * shade * 1.9));
       color[off + 1] = Math.min(255, Math.round(texel[1] * vcG * shade * 1.9));
       color[off + 2] = Math.min(255, Math.round(texel[2] * vcB * shade * 1.9));

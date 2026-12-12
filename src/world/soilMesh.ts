@@ -125,15 +125,15 @@ export class SoilMesher {
   private readonly dirtR = new THREE.Color(COLORS.dirt).r;
   private readonly dirtG = new THREE.Color(COLORS.dirt).g;
   private readonly dirtB = new THREE.Color(COLORS.dirt).b;
-  private readonly dirtDarkR = new THREE.Color(0x7d5730).r;
-  private readonly dirtDarkG = new THREE.Color(0x7d5730).g;
-  private readonly dirtDarkB = new THREE.Color(0x7d5730).b;
-  private readonly topR = new THREE.Color(0xb98a60).r;
-  private readonly topG = new THREE.Color(0xb98a60).g;
-  private readonly topB = new THREE.Color(0xb98a60).b;
-  private readonly topDarkR = new THREE.Color(0x97703f).r;
-  private readonly topDarkG = new THREE.Color(0x97703f).g;
-  private readonly topDarkB = new THREE.Color(0x97703f).b;
+  private readonly dirtDarkR = new THREE.Color(0x71503a).r;
+  private readonly dirtDarkG = new THREE.Color(0x71503a).g;
+  private readonly dirtDarkB = new THREE.Color(0x71503a).b;
+  private readonly topR = new THREE.Color(0xac8563).r;
+  private readonly topG = new THREE.Color(0xac8563).g;
+  private readonly topB = new THREE.Color(0xac8563).b;
+  private readonly topDarkR = new THREE.Color(0x8d6a48).r;
+  private readonly topDarkG = new THREE.Color(0x8d6a48).g;
+  private readonly topDarkB = new THREE.Color(0x8d6a48).b;
 
   constructor(private readonly field: SoilField) {}
 

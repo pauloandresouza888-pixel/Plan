@@ -50,6 +50,27 @@ distância do jogador) e a padrão.
 
 ![Textura 2×2 (costura)](img/terra-rodada5-textura.png)
 
+## 3b. Segunda passada (mesmo dia): grão vira fragmento
+
+Retorno do usuário: "continue até chegar nessa foto". O que mudou depois de olhar
+a bancada com a **cor real do vértice** (antes o renderizador usava cor fixa e
+enganava o julgamento):
+
+- **Grão e torrão deixaram de ser esfera**: `IcosahedronGeometry` com vértices
+  deslocados (mesmo deslocamento por posição, senão a face abre) e achatamento no
+  eixo y. Bolinha perfeita lê como bolha; pedaço de terra tem quina.
+- **Cada grão tem achatamento e tom próprios** (`sx/sy/sz/tint` sorteados no
+  nascimento) e o tom vai por instância (`setColorAt`). A carga da concha parava
+  de parecer um bloco de cor única.
+- **Textura aterrada**: torrão grande virou exceção (camadas 30/68 em vez de
+  11/26), farelo domina, relevo mais suave (`normalScale` 0,55) e o albedo passou
+  para média ~0,8 — com a cor do vértice por cima, a terra ficou marrom de obra em
+  vez de areia clara.
+- **Cor**: topo `0xac8563`, fundo `0x71503a`.
+- O renderizador da bancada agora interpola a **cor do vértice de verdade**
+  (barycêntrica) em vez de uma aproximação fixa — foi o que revelou que a
+  primeira versão estava clara demais.
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
@@ -59,7 +80,11 @@ distância do jogador) e a padrão.
 - **Monte/pilha**: a forma vem do material físico (grãos e torrões), sem arte
   dedicada de pilha.
 - WebGL, FPS e toque reais continuam **sem medição** neste ambiente: o que há é
-  CPU da textura (110 ms uma vez) e da malha (~1 ms por chunk).
+  CPU da textura (~110 ms uma vez) e da malha (~1 ms por chunk).
+- A foto tem **sombra de contato** de torrão (contato do grão com o chão) e
+  oclusão; sem SSAO/contato por partícula, o grão fica "colado" no chão.
+- Despejo em **penca contínua** com poeira: hoje a terra sai como grãos
+  independentes, sem poeira (nenhum sistema de partículas finas existe).
 
 ## 5. Números da rodada (mantidos)
 

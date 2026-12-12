@@ -34,6 +34,12 @@ interface Grain {
   radius: number;
   volume: number;
   rest: number;
+  /** Achatamento próprio (a pá não corta dois pedaços iguais). */
+  sx: number;
+  sy: number;
+  sz: number;
+  /** Tom próprio, para a carga não parecer um bloco de cor única. */
+  tint: number;
 }
 
 interface ClodSphere {
@@ -75,14 +81,48 @@ export interface SoilParticleStats {
 const GRAIN_CAPACITY = SOIL_CONFIG.budget.high;
 const CLOD_INSTANCE_CAPACITY = 4096;
 
+/** Esfera de raio 1 com os vértices deslocados: pedaço de terra, não bolha. */
+function makeFragmentGeometry(
+  radius: number,
+  detail: number,
+  jitter: number,
+  flatness: number,
+): THREE.BufferGeometry {
+  const geometry = new THREE.IcosahedronGeometry(radius, detail);
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+  const seen = new Map<string, number>();
+  const v = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    v.fromBufferAttribute(position, i);
+    // mesmo deslocamento para vértice na mesma posição (senão a face se abre)
+    const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
+    let factor = seen.get(key);
+    if (factor === undefined) {
+      // hash barato e determinístico da posição
+      const h =
+        Math.sin(v.x * 12.9898 + v.y * 78.233 + v.z * 37.719) * 43758.5453;
+      const t = h - Math.floor(h);
+      factor = 1 - jitter * 0.5 + t * jitter;
+      seen.set(key, factor);
+    }
+    // achata no eixo y: torrão de terra é mais largo que alto
+    v.multiplyScalar(factor);
+    v.y *= flatness;
+    position.setXYZ(i, v.x, v.y, v.z);
+  }
+  position.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export class SoilParticles {
   private readonly grains: Grain[] = [];
   private readonly clods: Clod[] = [];
 
   private readonly grainMesh: THREE.InstancedMesh;
   private readonly clodMesh: THREE.InstancedMesh;
-  private readonly grainGeometry: THREE.SphereGeometry;
-  private readonly clodGeometry: THREE.SphereGeometry;
+  private readonly grainGeometry: THREE.BufferGeometry;
+  private readonly clodGeometry: THREE.BufferGeometry;
   private readonly grainMaterial: THREE.MeshStandardMaterial;
   private readonly clodMaterial: THREE.MeshStandardMaterial;
 
@@ -104,6 +144,7 @@ export class SoilParticles {
   private readonly zoneLocal = new THREE.Vector3();
   private readonly zoneQuat = new THREE.Quaternion();
   private readonly zoneOffset = new THREE.Vector3();
+  private readonly grainTint = new THREE.Color();
 
   readonly stats: SoilParticleStats = {
     grains: 0,
@@ -126,8 +167,11 @@ export class SoilParticles {
     private readonly rng: Rng,
   ) {
     // Raio 1 e escalado por instância: um único geometry para todos.
-    this.grainGeometry = new THREE.SphereGeometry(1, 7, 5);
-    this.clodGeometry = new THREE.SphereGeometry(1, 6, 4);
+    // A forma é **fragmento**, não bola: esfera com os vértices empurrados para
+    // fora/dentro e faces planas. Bolinha perfeita lê como bolha de sabão; terra
+    // na pá é pedaço com quina.
+    this.grainGeometry = makeFragmentGeometry(1, 1, 0.22, 0.7);
+    this.clodGeometry = makeFragmentGeometry(1, 0, 0.28, 1.0);
     // Mesma terra da malha: grão e torrão saem da pá com o mesmo grão do chão.
     const soilTextures = getSoilTextures();
     const soilMaterial = (tint: number): THREE.MeshStandardMaterial => {
@@ -249,7 +293,16 @@ export class SoilParticles {
     this.physics.createCollider(collider, body);
 
     const volume = sphereVolume(radius * SOIL_CONFIG.grainColliderScale);
-    this.grains.push({ body, radius, volume, rest: 0 });
+    this.grains.push({
+      body,
+      radius,
+      volume,
+      rest: 0,
+      sx: 0.85 + this.rng.next() * 0.3,
+      sy: 0.7 + this.rng.next() * 0.35,
+      sz: 0.85 + this.rng.next() * 0.3,
+      tint: 0.86 + this.rng.next() * 0.28,
+    });
     this.grainVolumeTotal += volume;
     this.stats.spawned++;
     return true;
@@ -662,13 +715,16 @@ export class SoilParticles {
       this.quat.set(r.x, r.y, r.z, r.w);
       this.offset.set(t.x, t.y, t.z);
       const visual = grain.radius * SOIL_CONFIG.grainVisualScale;
-      this.scale.set(visual, visual, visual);
+      this.scale.set(visual * grain.sx, visual * grain.sy, visual * grain.sz);
       this.matrix.compose(this.offset, this.quat, this.scale);
       this.grainMesh.setMatrixAt(grains, this.matrix);
+      this.grainTint.setScalar(grain.tint);
+      this.grainMesh.setColorAt(grains, this.grainTint);
       grains++;
     }
     this.grainMesh.count = grains;
     this.grainMesh.instanceMatrix.needsUpdate = true;
+    if (this.grainMesh.instanceColor) this.grainMesh.instanceColor.needsUpdate = true;
 
     let clodInstances = 0;
     for (const clod of this.clods) {
