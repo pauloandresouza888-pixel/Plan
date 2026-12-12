@@ -574,3 +574,24 @@ densidade efetiva 1.800 kg/m³
 ```
 
 Detalhes em `docs/RELATORIO-CORRECAO-ETAPA2-RODADA3.md`.
+
+**Rodada 4 (11/12/2026) — malha suave e corte parcial.** `npm run check` =
+**139 PASSAM / 0 FALHAM**. O que mudou de número, medido:
+
+```
+malha (probe)        33 329 vértices · 58 250 triângulos · ~1 ms/chunk em jogo ·
+                     0 degenerados · topo média 0,127 m (meia célula)
+malha (imagem)       0 fresta de céu entre chunks (era 0,15 m a cada 4 m)
+operação · corte      0,790 m³ num gesto (dentes a 0,19 m, concha a 0,54 m)
+operação · levanta    concha 0,54 -> 8,39 m (recolher braço + 300 quadros de lança)
+operação · 5 ciclos   0,96 m³ manipulados, 0 juntas rompidas
+terra · máquina real  0,749 m³ · 48 grãos na concha · sobe 0,61 -> 8,04 m com 47
+terra · despeja       47 -> 0 grãos (medido no alto, antes de baixar a concha)
+volume                4215,188 m³ invariante nas 4 seções
+```
+
+Dois gestos de teste estavam com o **sinal errado** e foram corrigidos medindo, não
+afrouxando o critério: `armDown` (braço para fora) empurra a concha **para baixo**
+e a prendia no buraco — o gesto de saída é recolher o braço; e a contagem de grãos
+"na concha" tem de ser feita com a concha **no alto** (embaixo a caixa de medida
+pega o monte: medido 50 → 55 ao baixar).

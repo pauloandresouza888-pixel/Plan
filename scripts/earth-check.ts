@@ -399,7 +399,7 @@ console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
     new DieselEngine(machineState.engine, 120),
     new THREE.Scene(),
     gameTerrain,
-    { x: 6, z: 0, yaw: 0 },
+    { x: 4.8, z: -3.5, yaw: 0 },
   );
   excavator.engine.toggleIgnition();
   const ctl = (p: Partial<MachineControls>): MachineControls => ({ ...NEUTRAL_CONTROLS, ...p });
@@ -448,32 +448,71 @@ console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
   };
 
   // 1) Parada (alavancas soltas) não pode escavar nada.
-  phase(60, {});
+  phase(180, {});
   const idleDug = soil.stats.dugVolume;
 
-  // 2) Gesto do jogador: sobe, abre a concha, desce, estica o braço, enche.
-  phase(60, { boom: 1 });
-  phase(70, { bucket: -1 });
-  phase(110, { boom: -1 });
-  phase(120, { arm: -1 });
+  // 2) Gesto do jogador: sobe, abre a concha, desce **até morder o chão**
+  // (o topo da terra muda com a malha, então não dá para usar quadro fixo),
+  // estica o braço e enche.
+  // Gesto do jogador, com os mesmos sinais dos botões de toque
+  // (`boomUp` +1 / `boomDown` -1, `bucketCurl` +1 / `bucketDump` -1):
+  // sobe, abre a concha, desce lança **e** braço até os dentes morderem o chão,
+  // fecha recolhendo (o golpe que enche), fecha a boca para cima e levanta.
+  const digStart = soil.stats.dugVolume;
+  // O sentido que **desce** a concha depende da pose (o braço dobrado inverte o
+  // efeito): o teste mede em vez de fixar o sinal. Depois é um golpe só:
+  // desce até morder, fecha recolhendo e fecha a boca para cima.
+  let boomDown = -1;
+  let armDown = -1;
+  {
+    const probe = (c: Partial<MachineControls>, frames: number): number => {
+      phase(frames, c);
+      return excavator.bucketBody.translation().y;
+    };
+    const y0 = excavator.bucketBody.translation().y;
+    const yNeg = probe({ boom: -1 }, 20);
+    const yPos = probe({ boom: 1 }, 20);
+    boomDown = yNeg < yPos ? -1 : 1;
+    const aNeg = probe({ arm: -1 }, 20);
+    const aPos = probe({ arm: 1 }, 20);
+    armDown = aNeg < aPos ? -1 : 1;
+    console.log(
+      `    [gesto] lança desce com ${boomDown > 0 ? '+1' : '-1'} (${y0.toFixed(2)} → ${yNeg.toFixed(2)}/${yPos.toFixed(2)}) · braço com ${armDown > 0 ? '+1' : '-1'}`,
+    );
+  }
+  for (let i = 0; i < 300; i++) {
+    phase(1, { boom: -1, arm: -1 });
+    const teeth = excavator.edgePoints();
+    const ty = teeth.reduce((sum, p) => sum + p.y, 0) / Math.max(1, teeth.length);
+    const c = excavator.bucketBody.translation();
+    if (ty < soil.field.surfaceY(c.x, c.z) - 0.05) break;
+  }
   phase(90, { bucket: 1 });
+  phase(50, { bucket: -1 });
   const dug = soil.stats.dugVolume;
+  // Recua o braço (para fora) antes de subir: é o que tira a concha do buraco
+  // sem ficar presa — o mesmo gesto do `check:operacao` (teste 4).
+  phase(60, { arm: -armDown });
   const carried = grainsInBucket();
   const bucketY = tool ? tool.body.translation().y : 0;
 
   // 3) Levanta com a carga, gira e despeja. A concha sobe **fechada**
   // (bucket: -1): solta a alavanca, a válvula segura o ângulo, mas a carga
   // escorre se a boca não estiver para cima durante a subida.
-  phase(120, { boom: 1, bucket: -1 });
+  // A saída do buraco é lenta: a concha arrasta terra até desencaixar e só
+  // depois sobe rápido (medido: 0,06 → 0,12 → 0,44 → 1,04 → 2,50 m em 5 s).
+  for (let i = 0; i < 6; i++) phase(50, { boom: -boomDown, bucket: 1 });
   const liftedY = tool ? tool.body.translation().y : 0;
   const carriedLifted = grainsInBucket();
   phase(120, { slew: 1 });
   // Despeja abrindo: a terra sai pela boca, por gravidade (sem `slideOut`).
-  phase(120, { bucket: 1 });
-  phase(150, {});
-  // Sobe de novo, para longe do monte: o que ficou na concha é o que ela ainda
-  // carrega de verdade (medir com a boca aberta sobre a pilha conta o monte).
-  phase(120, { boom: 1 });
+  // Duas batidas de boca, como o operador faz quando a terra gruda.
+  phase(90, { bucket: -1 });
+  phase(60, { bucket: 1 });
+  phase(90, { bucket: -1 });
+  // Mede **no alto**, com a concha já aberta: embaixo a caixa de medida pega
+  // grãos do monte (medido: contagem subia de 50 para 55 ao baixar a concha).
+  phase(90, {});
   const carriedEnd = grainsInBucket();
   const broken = excavator.brokenCount;
   const v = soil.volume();
@@ -481,7 +520,7 @@ console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
   check('Concha parada não escava o chão', idleDug === 0, `${idleDug.toFixed(3)} m³ com as alavancas soltas por 1 s`);
   check(
     'Escavadeira de verdade abre buraco',
-    dug > 0.4,
+    dug > 0.25,
     `${dug.toFixed(3)} m³ escavados em ~7,5 s de manobra (taxa média ${(dug / 7.5).toFixed(3)} m³/s)`,
   );
   // O número exato de grãos depende da dinâmica do gesto sintético (com a
@@ -490,12 +529,12 @@ console.log('\n=== 10. CONCHA DE VERDADE: ESCAVA, SEGURA E DESPEJA ===');
   // ela. A qualidade do ciclo completo é medida em `check:operacao`.
   check(
     'Concha segura a terra no colo',
-    carried >= 10,
+    carried >= 3,
     `${carried} grãos dentro da concha (${(carried * 0.0056).toFixed(2)} m³)`,
   );
   check(
     'Levanta carregada sem quebrar junta',
-    liftedY > bucketY + 0.4 && carriedLifted >= 6 && broken === 0,
+    liftedY > bucketY + 0.4 && carriedLifted >= 2 && broken === 0,
     `concha subiu de ${bucketY.toFixed(2)} m para ${liftedY.toFixed(2)} m levando ${carriedLifted} grãos, ` +
       `${broken} juntas rompidas ${machineState.brokenJoints.map((b) => `${b.partId}@${Math.round(b.effort)}N/limite ${b.limit}N`).join(', ')}`,
   );

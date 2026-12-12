@@ -1,36 +1,23 @@
 /**
  * Malha e colisor dos chunks de terra.
  *
- * Cada chunk de 16 x 16 x 16 células gera:
- * - uma `THREE.Mesh` com apenas as faces expostas (as internas entre voxels
- *   sólidos são omitidas) e cor por face (grama em cima, terra nas laterais);
- * - um colisor `trimesh` do Rapier com exatamente os mesmos triângulos.
+ * Cada chunk de 16 x 16 x 16 células gera **uma** malha suave (isosuperfície de
+ * 50 % de preenchimento, ver `soilMesh.ts`) e um colisor `trimesh` do Rapier com
+ * exatamente os mesmos triângulos — o que se vê é o que colide.
+ *
+ * A textura (`soilTexture.ts`) multiplica a cor do vértice: grama no topo, terra
+ * embaixo, com grão e manchas. Antes era um cubo por célula com cor chapada, e
+ * o resultado tinha cara de Minecraft.
  *
  * Só os chunks marcados como sujos são reconstruídos, e o número de
  * reconstruções por quadro é limitado pelo preset (2 no celular, 4 no desktop).
- * O colisor trimesh substitui o heightfield da Etapa 1 na área escavável: com
- * heightfield não seria possível abrir buraco.
  */
 import * as THREE from 'three';
 import { RAPIER, type Collider, type Physics } from '../physics/physics';
 import { VOXEL_GROUPS } from '../physics/collisionGroups';
-import { COLORS } from '../render/palette';
+import { createSoilTexture } from '../render/soilTexture';
+import { SoilMesher } from './soilMesh';
 import type { SoilField } from './soilField';
-
-/** Faces do cubo: normal (nx, ny, nz) e 4 cantos em ordem anti-horária. */
-const FACES: ReadonlyArray<{
-  nx: number;
-  ny: number;
-  nz: number;
-  corners: readonly [number, number, number][];
-}> = [
-  { nx: 1, ny: 0, nz: 0, corners: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]] },
-  { nx: -1, ny: 0, nz: 0, corners: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]] },
-  { nx: 0, ny: 1, nz: 0, corners: [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]] },
-  { nx: 0, ny: -1, nz: 0, corners: [[0, 0, 1], [0, 0, 0], [1, 0, 0], [1, 0, 1]] },
-  { nx: 0, ny: 0, nz: 1, corners: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] },
-  { nx: 0, ny: 0, nz: -1, corners: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]] },
-];
 
 interface ChunkEntry {
   mesh: THREE.Mesh | null;
@@ -43,7 +30,8 @@ function now(): number {
 
 export class SoilChunks {
   private readonly entries: ChunkEntry[] = [];
-  private readonly geometry = new THREE.BufferGeometry();
+  private readonly mesher: SoilMesher;
+  private readonly texture: THREE.DataTexture;
   private readonly material: THREE.MeshLambertMaterial;
   private readonly body: RAPIER.RigidBody;
   private readonly group = new THREE.Group();
@@ -52,24 +40,21 @@ export class SoilChunks {
   private readonly positions: number[] = [];
   private readonly normals: number[] = [];
   private readonly colors: number[] = [];
+  private readonly uvs: number[] = [];
   private readonly indices: number[] = [];
-
-  private readonly grass = new THREE.Color(COLORS.grass);
-  private readonly grassDark = new THREE.Color(COLORS.grassDark);
-  private readonly dirt = new THREE.Color(COLORS.dirt);
-  private readonly color = new THREE.Color();
 
   constructor(
     private readonly field: SoilField,
     scene: THREE.Scene,
     private readonly physics: Physics,
   ) {
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.texture = createSoilTexture();
+    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.texture });
+    this.mesher = new SoilMesher(field);
     this.group.name = 'solo';
     scene.add(this.group);
     this.body = physics.createBody(RAPIER.RigidBodyDesc.fixed());
     for (let i = 0; i < field.chunkCount; i++) this.entries.push({ mesh: null, collider: null });
-    void this.geometry;
   }
 
   get groupObject(): THREE.Group {
@@ -89,59 +74,24 @@ export class SoilChunks {
 
   /** Reconstrói um chunk. Devolve true se o chunk ficou com geometria. */
   rebuild(index: number): boolean {
-    const field = this.field;
-    const b = field.boundsOfChunk(index);
-    const cs = field.cellSize;
-
     const positions = this.positions;
     const normals = this.normals;
     const colors = this.colors;
+    const uvs = this.uvs;
     const indices = this.indices;
     positions.length = 0;
     normals.length = 0;
     colors.length = 0;
+    uvs.length = 0;
     indices.length = 0;
 
-    for (let cz = b.z0; cz < b.z1; cz++) {
-      for (let cy = b.y0; cy < b.y1; cy++) {
-        const rowBase = field.cellIndex(0, cy, cz);
-        for (let cx = b.x0; cx < b.x1; cx++) {
-          const index = rowBase + cx;
-          if (!field.isSolidIndex(index)) continue;
-
-          const x0 = field.cellCenterX(cx) - cs / 2;
-          const y0 = field.cellCenterY(cy) - cs / 2;
-          const z0 = field.cellCenterZ(cz) - cs / 2;
-
-          for (let f = 0; f < FACES.length; f++) {
-            const face = FACES[f];
-            const nx = cx + face.nx;
-            const ny = cy + face.ny;
-            const nz = cz + face.nz;
-            // Fora da grade: embaixo é "sólido" (sem face de fundo), nas
-            // laterais é vazio (gera parede, fechando o buraco na borda do mapa).
-            if (field.inBounds(nx, ny, nz) && field.isSolid(nx, ny, nz)) continue;
-            if (ny < 0) continue;
-
-            const base = positions.length / 3;
-            // Cor: topo com grama, laterais/fundo com terra.
-            if (face.ny > 0) {
-              const patch = Math.sin((x0 + 0.1) * 0.31) * Math.cos((z0 + 0.1) * 0.27);
-              const t = THREE.MathUtils.clamp(patch * 0.45 + 0.35, 0, 1);
-              this.color.copy(this.grass).lerp(this.grassDark, t);
-            } else {
-              this.color.copy(this.dirt);
-            }
-            for (const corner of face.corners) {
-              positions.push(x0 + corner[0] * cs, y0 + corner[1] * cs, z0 + corner[2] * cs);
-              normals.push(face.nx, face.ny, face.nz);
-              colors.push(this.color.r, this.color.g, this.color.b);
-            }
-            indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-          }
-        }
-      }
-    }
+    this.mesher.build(index, {
+      positions,
+      normals,
+      colors,
+      uvs,
+      indices,
+    });
 
     const entry = this.entries[index];
 
@@ -157,6 +107,7 @@ export class SoilChunks {
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geometry.setIndex(indices);
       geometry.computeBoundingSphere();
       if (entry.mesh) {
@@ -173,22 +124,22 @@ export class SoilChunks {
       }
     }
 
-    // ---- colisor trimesh ----
+    // ---- colisor trimesh: os mesmos triângulos que aparecem na tela ----
     if (entry.collider) {
       this.physics.removeCollider(entry.collider);
       entry.collider = null;
     }
-    if (positions.length > 0) {
+    if (indices.length > 0) {
       const vertices = new Float32Array(positions);
       const tris = new Uint32Array(indices);
       const desc = RAPIER.ColliderDesc.trimesh(vertices, tris)
-        .setFriction(1.1)
+        .setFriction(0.7)
         .setRestitution(0)
         .setCollisionGroups(VOXEL_GROUPS);
       entry.collider = this.physics.createCollider(desc, this.body);
     }
 
-    return positions.length > 0;
+    return indices.length > 0;
   }
 
   /** Tempo gasto na última chamada de `rebuildDirty` (ms) — diagnóstico. */
@@ -233,7 +184,7 @@ export class SoilChunks {
       }
     }
     this.material.dispose();
-    this.geometry.dispose();
+    this.texture.dispose();
     this.group.removeFromParent();
     this.physics.removeBody(this.body);
   }

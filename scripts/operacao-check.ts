@@ -388,12 +388,15 @@ console.log('\n=== 4. CONCHA ENCOSTA, CORTA, RECUA E LEVANTA SEM PRENDER ===');
     `${dug.toFixed(3)} m³ removidos; dentes a ${teethY.toFixed(2)} m, concha a ${yCut.toFixed(2)} m`,
   );
 
-  // Recuar (braço para fora) e levantar: não pode ficar presa.
-  rig.hold(['armDown'], true);
+  // Recolher o braço e levantar: não pode ficar presa. O braço para fora
+  // (armDown) empurra a concha para baixo — medido: a concha descia. Para sair
+  // do buraco o gesto é recolher (armUp) e subir a lança; a saída é lenta,
+  // porque a concha arrasta terra até desencaixar.
+  rig.hold(['armUp'], true);
   rig.step(60);
-  rig.hold(['armDown'], false);
+  rig.hold(['armUp'], false);
   rig.hold(['boomUp'], true);
-  rig.step(150);
+  rig.step(300);
   rig.hold(['boomUp'], false);
   const yLift = rig.excavator.bucketBody.translation().y;
   check(

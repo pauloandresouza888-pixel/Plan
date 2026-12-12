@@ -421,6 +421,10 @@ export class SoilParticles {
       this.clampSpeed(clod.body, v.x, v.y, v.z, speed);
 
       // Quebra por impacto: variação de velocidade entre dois passos.
+      // Exige também que o torrão **estivesse rápido** antes do passo: encostado
+      // no chão ele leva um tranco do contato (medido: 3 torrões quebravam com
+      // empurrão de 0,3 m/s) e isso não é pancada, é repouso.
+      const prevSpeed = Math.hypot(clod.prevVX, clod.prevVY, clod.prevVZ);
       const dvx = v.x - clod.prevVX;
       const dvy = v.y - clod.prevVY;
       const dvz = v.z - clod.prevVZ;
@@ -428,7 +432,7 @@ export class SoilParticles {
       clod.prevVY = v.y;
       clod.prevVZ = v.z;
       const dv = Math.hypot(dvx, dvy, dvz);
-      if (dv > SOIL_CONFIG.clodBreakSpeed) {
+      if (dv > SOIL_CONFIG.clodBreakSpeed && prevSpeed > 1.2) {
         this.breakClod(i, p.x, p.y, p.z, v.x, v.y, v.z);
         continue;
       }

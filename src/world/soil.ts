@@ -23,11 +23,7 @@ import { SoilField } from './soilField';
 import { SoilChunks } from './soilChunks';
 import { SoilParticles } from './soilParticles';
 import type { DigTool } from '../machines/machine';
-import {
-  rebuildsFor,
-  SOIL_CONFIG,
-  sphereVolume,
-} from '../config/terra';
+import { FILL_MAX, rebuildsFor, SOIL_CONFIG, sphereVolume } from '../config/terra';
 
 export interface SoilStats {
   grains: number;
@@ -116,6 +112,19 @@ export class SoilSystem {
   private readonly candidates: number[] = [];
   /** Células que a casca da concha está penetrando (liberação imediata). */
   private readonly penetrating: number[] = [];
+  /** Última altura da concha, para saber se ela está subindo ou descendo. */
+  private readonly lastToolY = new WeakMap<DigTool, number>();
+  /** Células parcialmente preenchidas em volta da casca (migalhas). */
+  private readonly crumbCandidates: number[] = [];
+  /**
+   * Trajetória dos dentes neste passo (pares de pontos, plano: ax,ay,az,bx,by,bz).
+   * É o que define **quanto** de cada célula sai: perto do caminho sai tudo, na
+   * borda sai pouco — o corte vira uma mordida arredondada em vez de um bloco
+   * a menos.
+   */
+  private readonly pathSegments: number[] = [];
+  /** Células já processadas neste passo (a mesma célula pode cair em 2 esferas). */
+  private readonly processed = new Set<number>();
   /**
    * Estado da varredura dos dentes por corpo de ferramenta: posições da borda
    * de corte no passo anterior e no atual.
@@ -266,9 +275,17 @@ export class SoilSystem {
     for (let i = 0; i < sweep.cur.length; i++) {
       sweep.cur[i].copy(tool.edge[i]).applyMatrix4(this.m4);
     }
+    this.pathSegments.length = 0;
     if (sweep.valid) {
       for (let i = 0; i < sweep.cur.length; i++) {
-        this.sweepCut(sweep.prev[i], sweep.cur[i], tool.cutRadius, candidates);
+        const a = sweep.prev[i];
+        const b = sweep.cur[i];
+        // Um pouco além do raio: a célula da borda entra na lista e sai pela
+        // metade (ver `cutCoverage`).
+        this.sweepCut(a, b, tool.cutRadius + SOIL_CONFIG.cellSize, candidates);
+        if (a.distanceToSquared(b) > 1e-8) {
+          this.pathSegments.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        }
       }
     }
     for (let i = 0; i < sweep.cur.length; i++) sweep.prev[i].copy(sweep.cur[i]);
@@ -280,7 +297,10 @@ export class SoilSystem {
     // colisor não foi atualizado (o defeito relatado).
     const penetrating = this.penetrating;
     penetrating.length = 0;
-    this.interiorCandidates(tool, penetrating);
+    // Só o **interior** da casca (sem a folga do corte): é o que precisa sair
+    // para a concha não ficar presa. Com a folga, a concha abria túnel para
+    // baixo (medido: 2,4 m³ num gesto, dentes a -0,7 m).
+    this.interiorCandidates(tool, penetrating, 0.05);
 
     // Se a fila de chunks sujos passou do teto, o corte espera: é melhor a
     // concha resistir do que remover terra cujo colisor continua lá.
@@ -292,21 +312,54 @@ export class SoilSystem {
     // O material que a casca ocupa sai sempre. É o que permite enterrar a concha
     // no corte e depois levantá-la sem ficar presa.
     const clearanceCap = SOIL_CONFIG.maxCutCellsPerStep * 3;
-    for (let i = 0; i < penetrating.length && cut < clearanceCap && !stalled; i++) {
+    // Teto de volume para liberar a casca: sem ele a concha enterrada abria
+    // 2,4 m³ num gesto (8× a taxa da máquina) e afundava no chão.
+    let clearedVolume = 0;
+    const clearanceVolumeCap = SOIL_CONFIG.digRate * dt * 3;
+    for (let i = 0; i < penetrating.length && cut < clearanceCap && !stalled && clearedVolume < clearanceVolumeCap; i++) {
       const index = penetrating[i];
-      if (!field.isSolidIndex(index)) continue;
+      // Qualquer preenchimento conta: com o corte parcial a célula pode estar
+      // em 30 % e ainda ter superfície (e colisor) em volta da casca.
+      if (field.fill[index] === 0) continue;
       const volume = field.removeCellIndex(index);
       if (volume <= 0) continue;
+      clearedVolume += volume;
       cut++;
       this.dugCells.push(index);
       this.dugTotal += volume;
       this.emitMaterial(volume, index, tool);
     }
 
+    // ---------- 2b. migalhas em volta da casca ----------
+    // Com o corte parcial sobram células de 10–35 % em volta da concha. Elas não
+    // contam como sólidas, mas a malha (e o colisor) existem, e a concha fica
+    // encaixada no buraco sem conseguir subir. Terra solta assim cai: sai.
+    if (!stalled) {
+      const crumbs = this.crumbCandidates;
+      crumbs.length = 0;
+      this.interiorCandidates(tool, crumbs);
+      // 70 % do limiar de sólido: abaixo disso é migalha, não parede.
+      const crumbLimit = SOIL_CONFIG.solidThreshold * FILL_MAX * 0.7;
+      for (let i = 0; i < crumbs.length && clearedVolume < clearanceVolumeCap && !stalled; i++) {
+        const index = crumbs[i];
+        if (field.fill[index] === 0 || field.fill[index] > crumbLimit) continue;
+        if (this.processed.has(index)) continue;
+        this.processed.add(index);
+        const volume = field.removeCellIndex(index);
+        if (volume <= 0) continue;
+        clearedVolume += volume;
+        this.dugCells.push(index);
+        this.dugTotal += volume;
+        this.emitMaterial(volume, index, tool);
+      }
+    }
+
     // Crédito de escavação com teto de dois passos: a concha só remove o que
     // "pagou" agora. Sem o teto, uma concha fora do chão acumulava crédito e
     // despejava 1 m³ de terra no primeiro contato (a taxa média estourava).
     this.digAcc = Math.min(this.digAcc + SOIL_CONFIG.digRate * dt, SOIL_CONFIG.digRate * dt * 2);
+    this.processed.clear();
+    const cellDiagonal = SOIL_CONFIG.cellSize * Math.sqrt(3);
     while (!stalled && candidates.length > 0 && this.digAcc > 0 && cut < SOIL_CONFIG.maxCutCellsPerStep) {
       // Remove primeiro a célula mais perto do centro da concha.
       let best = 0;
@@ -324,9 +377,17 @@ export class SoilSystem {
       }
       const index = candidates[best];
       candidates.splice(best, 1);
-      if (!field.isSolidIndex(index)) continue;
+      if (field.fill[index] === 0) continue;
+      if (this.processed.has(index)) continue;
+      this.processed.add(index);
 
-      const volume = field.removeCellIndex(index);
+      // Quanto desta célula está dentro da faixa dos dentes: 1 no meio do
+      // caminho, 0 na borda. Antes a célula saía inteira e o buraco ficava com
+      // degraus de 0,25 m mesmo com a malha suave.
+      const coverage = this.cutCoverage(index, tool);
+      if (coverage <= 0) continue;
+      const wanted = coverage * field.cellVolume;
+      const volume = field.removeVolumeIndex(index, wanted);
       if (volume <= 0) continue;
       this.digAcc -= volume;
       cut++;
@@ -335,6 +396,46 @@ export class SoilSystem {
       this.emitMaterial(volume, index, tool);
     }
     if (this.digAcc < 0) this.digAcc = 0;
+  }
+
+  /**
+   * Fração da célula que está dentro da faixa dos dentes (0..1).
+   *
+   * Usa a distância do centro da célula aos segmentos percorridos neste passo:
+   * a meia-largura é meia diagonal da célula, então a transição ocupa uma
+   * célula e o corte fica arredondado em vez de binário.
+   */
+  private cutCoverage(index: number, tool: DigTool): number {
+    const field = this.field;
+    const segments = this.pathSegments;
+    if (segments.length === 0) return 1;
+    const px = field.cellCenterX(field.cellX(index));
+    const py = field.cellCenterY(field.cellY(index));
+    const pz = field.cellCenterZ(field.cellZ(index));
+    let best = Infinity;
+    for (let s = 0; s < segments.length; s += 6) {
+      const ax = segments[s];
+      const ay = segments[s + 1];
+      const az = segments[s + 2];
+      const bx = segments[s + 3] - ax;
+      const by = segments[s + 4] - ay;
+      const bz = segments[s + 5] - az;
+      const len2 = bx * bx + by * by + bz * bz;
+      let t = 0;
+      if (len2 > 1e-12) {
+        t = ((px - ax) * bx + (py - ay) * by + (pz - az) * bz) / len2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+      }
+      const dx = px - (ax + bx * t);
+      const dy = py - (ay + by * t);
+      const dz = pz - (az + bz * t);
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < best) best = d;
+    }
+    if (!Number.isFinite(best)) return 1;
+    const half = SOIL_CONFIG.cellSize * 0.5 * Math.sqrt(3);
+    const t = (tool.cutRadius + half - best) / (2 * half);
+    return t < 0 ? 0 : t > 1 ? 1 : t;
   }
 
   /**
@@ -365,7 +466,7 @@ export class SoilSystem {
       for (let cy = cy0; cy <= cy1; cy++) {
         for (let cx = cx0; cx <= cx1; cx++) {
           const index = field.cellIndex(cx, cy, cz);
-          if (!field.isSolidIndex(index)) continue;
+          if (field.fill[index] === 0) continue;
           const dx = field.cellCenterX(cx) - point.x;
           const dy = field.cellCenterY(cy) - point.y;
           const dz = field.cellCenterZ(cz) - point.z;
@@ -382,7 +483,7 @@ export class SoilSystem {
    * colide com o chão (correto) e não havia como o interior dela chegar numa
    * célula.
    */
-  private interiorCandidates(tool: DigTool, out: number[]): void {
+  private interiorCandidates(tool: DigTool, out: number[], padOverride?: number): void {
     const field = this.field;
     this.aabbMin.set(Infinity, Infinity, Infinity);
     this.aabbMax.set(-Infinity, -Infinity, -Infinity);
@@ -404,7 +505,7 @@ export class SoilSystem {
     const cz0 = Math.max(0, field.cellFromWorldZ(this.aabbMin.z));
     const cz1 = Math.min(field.nz - 1, field.cellFromWorldZ(this.aabbMax.z));
 
-    const pad = tool.cutRadius;
+    const pad = padOverride ?? tool.cutRadius;
     const hx = tool.half.x + pad;
     const hy = tool.half.y + pad;
     const hz = tool.half.z + pad;
@@ -412,7 +513,7 @@ export class SoilSystem {
       for (let cy = cy0; cy <= cy1; cy++) {
         for (let cx = cx0; cx <= cx1; cx++) {
           const index = field.cellIndex(cx, cy, cz);
-          if (!field.isSolidIndex(index)) continue;
+          if (field.fill[index] === 0) continue;
           this.local
             .set(field.cellCenterX(cx), field.cellCenterY(cy), field.cellCenterZ(cz))
             .applyMatrix4(this.inv);

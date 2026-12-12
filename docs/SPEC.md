@@ -340,6 +340,57 @@ vazio tem colisor e malha removidos.
 Custo medido (Node, x86): `rebuildAll()` completo na carga = **125 ms** para 200
 chunks (~0,6 ms por chunk); reconstruir 2 chunks por quadro custa **≤ 1 ms**.
 
+### Malha suave (rodada 4) — chega de cara de Minecraft
+
+A malha deixou de ser "cubo por célula" e passou a ser **surface nets**: um vértice
+por par de células com sinal trocado, colocado na interpolação linear do
+preenchimento, com os quatro cantos da face recortados pelo mesmo critério. A
+célula do topo continua **cheia** (é o que dá sustentação à esteira); o degrau de
+0,25 m some porque a malha interpola — antes a fração no topo "prendia" a esteira
+e por isso o topo voltou a ser cheio.
+
+| Recurso | O que faz |
+| --- | --- |
+| Surface nets + recorte da face por `ISO = 0,5` | superfície contínua, sem cubo |
+| UV triplanar (`soilTexture`) | terra procedural 128 px sem esticar no talude |
+| Cor por profundidade + patch de ruído | estratos e manchas em vez de cor chapada |
+| Canto = média das 8 células | transforma a escada de 0,25 m em rampa (a média entre vértices foi removida: dependia do chunk e abria fresta) |
+| Ruído de ±4 cm ao longo da normal | quebra a regularidade da grade |
+
+Custo medido (`scripts/_probe-malha.ts`, Node, x86): 100 chunks com malha →
+**33 329 vértices / 58 250 triângulos** (583 triângulos por chunk), colisor trimesh
+idêntico à tela, **~1 ms por chunk em jogo**, 0 triângulos degenerados, 27 538
+normais para cima e 0 para baixo. Topo: pior desvio 0,750 m, **média 0,127 m**
+(meia célula). A reconstrução por quadro continua em ≤ 2 chunks (`check:earth`:
+pior fila 5 sujos).
+
+**Costura entre chunks (achado da rodada 4).** A folga de leitura era 2 células,
+mas o vértice da célula de anel precisa do canto seguinte, que por sua vez lê uma
+célula duas posições além do chunk — ela vinha **zero** e cada chunk calculava a
+borda diferente do vizinho. Resultado: fresta de céu de até 0,15 m a cada 4 m
+(vista na imagem de bancada). Com `PAD = 3` as bordas coincidem: 0 fresta na
+varredura de imagem e nenhuma linha na emenda. O mesmo teste pegou outra
+assimetria: o "fora do campo é sólido" era testado no índice **local** do chunk,
+o que levantava uma parede falsa em cada borda.
+
+Imagem de bancada: `node .tmp/render.mjs` (role `npx rolldown scripts/_render-malha.ts
+--format esm --platform node -o .tmp/render.mjs`) gera `.tmp/terra.png` — é o
+único jeito de ver a malha neste ambiente (sem navegador/GPU).
+
+### Corte parcial e saída da concha (rodada 4)
+
+A remoção deixou de ser tudo-ou-nada por célula: o `cutCoverage` devolve a fração
+da célula que a trajetória dos dentes cobriu, então a borda do buraco sai
+arredondada. Duas regras acompanham isso, ambas medidas:
+
+- **Folga da casca** (2a): as células dentro do volume interno da concha saem sem
+  crédito, com teto de volume (`digRate × dt × 3`). Sem a folga a concha fica
+  presa no buraco; sem o teto ela virava broca (2,4 m³ num gesto, dentes a −0,7 m).
+- **Só enquanto ela sobe**: a folga é aplicada quando o centro da concha não está
+  descendo (`lastToolY`). Descendo, quem abre caminho é o corte por cobertura.
+- **Migalhas** (2b): células de 0–35 % em volta da casca saem como terra solta — a
+  malha existia, o colisor também, e era isso que encaixava a concha no buraco.
+
 ### Escavação
 
 A concha é uma **casca aberta** de 4 colisores (fundo, duas laterais e traseira;

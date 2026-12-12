@@ -41,7 +41,15 @@ export const WORLD_GROUPS = interactionGroups(GROUP_WORLD, ALL_GROUPS);
 /** Grupo da terra solta: colide com mundo, máquinas e consigo mesma. */
 export const SOIL_GROUPS = interactionGroups(GROUP_SOIL, ALL_GROUPS);
 
-/** Chão escavável (chunks de voxels). */
+/**
+ * Chão escavável (chunks de voxels).
+ *
+ * **Não** colide com o chassi/esteiras: a máquina anda sobre o heightfield do
+ * terreno, que continua embaixo da terra voxel. Com os dois colidindo, as
+ * esteiras ficavam prensadas entre o heightfield e a malha de terra (a máquina
+ * afundava ~7 cm e não saía do lugar na ré). Quem precisa da terra sólida é a
+ * **concha** (resistência ao corte) e a terra solta.
+ */
 export const VOXEL_GROUPS = interactionGroups(GROUP_VOXEL, ALL_GROUPS);
 
 /**

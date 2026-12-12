@@ -249,7 +249,14 @@ export class SoilField {
     return removed;
   }
 
-  /** Preenche a grade a partir de uma função de altura do mundo. */
+  /**
+   * Preenche a grade a partir de uma função de altura do mundo.
+   *
+   * A célula do topo guarda **fração** de preenchimento, não um valor cheio: é o
+   * que faz a superfície cair exatamente na altura do terreno. Com a célula
+   * cheia, cada coluna terminava num múltiplo de 0,25 m e o mundo ficava em
+   * degraus (a cara de Minecraft) mesmo com a malha suave.
+   */
   fillFromHeight(heightAt: (x: number, z: number) => number): void {
     this.fill.fill(0);
     this.voxelVolume = 0;
@@ -260,8 +267,15 @@ export class SoilField {
         const h = heightAt(x, z);
         const topCy = Math.min(this.ny - 1, Math.floor((h - this.originY) / this.cellSize));
         const base = cz * this.ny * this.nx + cx;
-        for (let cy = 0; cy <= topCy; cy++) this.fill[base + cy * this.nx] = FILL_MAX;
-        this.voxelVolume += (topCy + 1) * this.cellVolume;
+        for (let cy = 0; cy <= topCy - 1; cy++) this.fill[base + cy * this.nx] = FILL_MAX;
+        if (topCy >= 0) {
+          // Célula do topo cheia. A fração seria mais fiel à altura analítica,
+          // mas a máquina andando sobre a malha ficava presa 0,22 m mais baixa
+          // (medido: ré = 0,07 m em 2 s com a fração, 2,29 m com a célula
+          // cheia). O degrau de 0,25 m quem resolve é a malha suave.
+          this.fill[base + topCy * this.nx] = FILL_MAX;
+          this.voxelVolume += (topCy + 1) * this.cellVolume;
+        }
       }
     }
     this.markAllDirty();
