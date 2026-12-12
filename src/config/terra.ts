@@ -103,6 +103,20 @@ export interface SoilConfig {
   readonly rollingResistance: number;
   /** Velocidade (m/s) abaixo da qual a partícula conta como "rolando no chão". */
   readonly rollingSpeed: number;
+  /**
+   * Coesão entre grãos vizinhos (0..1): fração da velocidade de **separação**
+   * anulada a cada passo entre dois grãos encostados e lentos.
+   *
+   * Areia seca sem coesão nenhuma tem repouso em ~30–35°, mas aqui o grão é
+   * esfera lisa e o monte parava em 22°. Aumentar o atrito global já foi
+   * tentado e **quebrava o despejo** (grão colava na concha), então a coesão é
+   * aplicada só onde a terra está empilhada: fora das máquinas e em grão lento.
+   */
+  readonly cohesion: number;
+  /** Alcance do vínculo, em múltiplos da soma dos raios (1 = só encostado). */
+  readonly cohesionRange: number;
+  /** Acima desta velocidade relativa (m/s) o vínculo não age (é queda/fluxo). */
+  readonly cohesionSpeed: number;
   /** Fração do volume escavado que sai como torrão (0..1). */
   readonly clodFraction: number;
   /**
@@ -214,6 +228,9 @@ export const SOIL_CONFIG: SoilConfig = {
   rollingResistance: 6,
   /** Abaixo desta velocidade (m/s) a partícula conta como "rolando no chão" (m/s). */
   rollingSpeed: 0.8,
+  cohesion: 0.85,
+  cohesionRange: 1.22,
+  cohesionSpeed: 1.1,
 
   /** Fração de torrões no material escavado (o resto é terra fina). */
   clodFraction: 0.45,

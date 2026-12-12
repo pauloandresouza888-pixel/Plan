@@ -19,6 +19,7 @@ import type { Terrain } from '../world/terrain';
 import { DieselEngine } from './dieselEngine';
 import { Machine, NO_DIG_TOOLS, type DigTool, type MachineControls, type MachineSpawn } from './machine';
 import { SOIL_CONFIG } from '../config/terra';
+import { Hose } from './hose';
 import { Piston } from './piston';
 import { COLORS } from '../render/palette';
 import { meshBox, meshCylinder, place } from '../render/shapes';
@@ -90,6 +91,11 @@ export class Excavator extends Machine {
   private bucketJoint!: ImpulseJoint;
   private readonly terrain: Terrain;
   private readonly pistons: Piston[] = [];
+  private boomHoses: Hose[] = [];
+  private armHoses: Hose[] = [];
+  private bucketHoses: Hose[] = [];
+  // Mangueiras que correm ao lado de cada pistão (seguem o curso).
+  private readonly hoses: Hose[] = [];
   private readonly toolList: DigTool[] = [];
   /**
    * Válvula de retenção **física** (não cinemática): com a alavanca solta, cada
@@ -136,6 +142,12 @@ export class Excavator extends Machine {
   private readonly pb1 = new THREE.Vector3();
   private readonly pb2 = new THREE.Vector3();
   private readonly pb3 = new THREE.Vector3();
+  private readonly ha1 = new THREE.Vector3();
+  private readonly hb1 = new THREE.Vector3();
+  private readonly ha2 = new THREE.Vector3();
+  private readonly hb2 = new THREE.Vector3();
+  private readonly ha3 = new THREE.Vector3();
+  private readonly hb3 = new THREE.Vector3();
 
   private readonly boomAnchorUpper = local(0, 0.8, -1.0);
   private readonly boomAnchorSelf = local(0, 0.2, 1.6);
@@ -397,6 +409,11 @@ export class Excavator extends Machine {
     };
     hose(boomMesh, 0.13, 0.44, -1.55, 1.55, 0.08);
     hose(boomMesh, -0.13, 0.44, -1.55, 1.55, 0.1);
+    // Desgaste da lança: risco de aço na quina de baixo (onde raspa na pilha) e
+    // mancha de tinta lascada perto do pé, onde a máquina encosta no chão.
+    const wornSteel = this.newMaterial(0x8f959b);
+    place(meshBox(0.2, 0.03, 0.9, 0.008, wornSteel), boomMesh, 0.28, -0.3, 0.5);
+    place(meshBox(0.16, 0.06, 0.24, 0.01, wornSteel), boomMesh, -0.28, 0.28, -1.2);
     place(meshBox(0.3, 0.3, 0.5, 0.06, boomDark), boomMesh, 0, 0, 1.5);
     place(meshBox(0.3, 0.3, 0.5, 0.06, boomDark), boomMesh, 0, 0, -1.5);
     this.addPart({
@@ -534,8 +551,16 @@ export class Excavator extends Machine {
     shell.castShadow = true;
     shell.receiveShadow = true;
     bucketMesh.add(shell);
-    // Borda de corte (lâmina) + suportes dos dentes.
-    place(meshBox(fx * 2, 0.1, 0.12, 0.02, boomDark), bucketMesh, 0, -fy + 0.02, fz - 0.02);
+    // Borda de corte (lâmina) + suportes dos dentes. A lâmina raspa o chão o
+    // dia inteiro: na máquina real a tinta sai e fica **aço nu**, então ela é
+    // desenhada no material de aço, não na cor da caçamba.
+    place(meshBox(fx * 2, 0.1, 0.12, 0.02, steel), bucketMesh, 0, -fy + 0.02, fz - 0.02);
+    // Pintura gasta: lascas de aço onde a chapa dobra (a tinta quebra primeiro
+    // nas quinas) e uma faixa de desgaste logo acima da lâmina.
+    for (const side of [-1, 1]) {
+      place(meshBox(0.16, 0.05, 0.1, 0.012, steel), bucketMesh, side * (fx - 0.12), -fy + 0.07, fz - 0.06);
+      place(meshBox(0.1, 0.08, 0.05, 0.01, steel), bucketMesh, side * (fx - 0.02), fy * 0.1, fz - 0.16);
+    }
     // 5 dentes afiados, como numa caçamba de obra (antes eram 3 caixinhas).
     for (let i = -2; i <= 2; i++) {
       const x = i * 0.24;
@@ -648,6 +673,28 @@ export class Excavator extends Machine {
     const bucketPiston = new Piston(pistonBarrel, pistonRod, { minLength: 0.5, maxLength: 1.15 });
     this.group.add(boomPiston.object, armPiston.object, bucketPiston.object);
     this.pistons.push(boomPiston, armPiston, bucketPiston);
+
+    // ---------- mangueiras que seguem o pistão ----------
+    // Cada cilindro tem um par de mangueiras na lateral: uma que vai do
+    // distribuidor à peça de baixo e outra que corre ao lado da haste. Aqui
+    // são duas por pistão, deslocadas para os lados opostos; o comprimento de
+    // trabalho é o curso máximo, então quando o cilindro recolhe sobra
+    // mangueira e ela faz barriga (é o que aparece na foto).
+    const hoseRubber = this.newMaterial(0x24242a);
+    const makeHose = (length: number, side: number): Hose => {
+      const hose = new Hose(hoseRubber, {
+        length,
+        links: 12,
+        radius: 0.032,
+        sagDirection: new THREE.Vector3(side * 0.35, -1, 0),
+      });
+      this.group.add(hose.object);
+      this.hoses.push(hose);
+      return hose;
+    };
+    this.boomHoses = [makeHose(1.62, 1), makeHose(1.62, -1)];
+    this.armHoses = [makeHose(2.5, 1), makeHose(2.5, -1)];
+    this.bucketHoses = [makeHose(1.2, 1), makeHose(1.2, -1)];
 
     // Ferramenta de escavação: volume interno + borda de corte (dentes). O corte
     // segue a trajetória real dessa borda entre dois passos (world/soil.ts), em
@@ -872,6 +919,28 @@ export class Excavator extends Machine {
     armPiston.update(this.boom, this.pa2.set(0, -0.3, -0.35), this.arm, this.pb2.set(0, -0.22, 0.35));
     // Pistão da caçamba: do braço para a caçamba.
     bucketPiston.update(this.arm, this.pa3.set(0, 0.2, -0.55), this.bucket, this.pb3.set(0, 0.35, 0.35));
+
+    // Mangueiras: mesmos corpos do pistão, pontos de fixação deslocados para a
+    // lateral (x = ±0,19) e um pouco abaixo, para correrem ao lado do cilindro
+    // em vez de por dentro dele.
+    for (let i = 0; i < this.boomHoses.length; i += 1) {
+      const hose = this.boomHoses[i];
+      const side = i === 0 ? 0.19 : -0.19;
+      hose.setTorn(this.isGroupBroken('boom'));
+      hose.update(this.upper, this.ha1.set(side, 0.02, -0.9), this.boom, this.hb1.set(side, -0.44, 0.95));
+    }
+    for (let i = 0; i < this.armHoses.length; i += 1) {
+      const hose = this.armHoses[i];
+      const side = i === 0 ? 0.19 : -0.19;
+      hose.setTorn(this.isGroupBroken('arm'));
+      hose.update(this.boom, this.ha2.set(side, -0.42, -0.35), this.arm, this.hb2.set(side, -0.3, 0.35));
+    }
+    for (let i = 0; i < this.bucketHoses.length; i += 1) {
+      const hose = this.bucketHoses[i];
+      const side = i === 0 ? 0.17 : -0.17;
+      hose.setTorn(this.isGroupBroken('bucket'));
+      hose.update(this.arm, this.ha3.set(side, 0.1, -0.55), this.bucket, this.hb3.set(side, 0.28, 0.35));
+    }
   }
 
   private isGroupBroken(group: string): boolean {

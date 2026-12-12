@@ -133,6 +133,13 @@ export class SoilParticles {
   private readonly scale = new THREE.Vector3();
 
   private readonly ccdActive = new Map<number, boolean>();
+  /** Grade espacial da coesão: célula -> índices de grãos. Reaproveitada. */
+  private readonly bondCells = new Map<number, number[]>();
+  private readonly bondScratch: number[] = [];
+  private readonly bondKeys: number[] = [];
+  /** Diagnóstico: vínculos de coesão aplicados no último passo. */
+  bondLinks = 0;
+  bondImpulse = 0;
   private budget = SOIL_CONFIG.budget.medium;
   private grainVolumeTotal = 0;
   private clodVolumeTotal = 0;
@@ -440,6 +447,7 @@ export class SoilParticles {
     this.stats.breaks = 0;
 
     this.updateGrains(dt);
+    this.applyCohesion();
     this.updateClods(dt);
     this.cullOutOfBounds();
     this.enforceBudget(focus);
@@ -609,6 +617,121 @@ export class SoilParticles {
     // `cullOutOfBounds`, mas dentro do mapa ele volta a ser voxel).
     if (y < field.originY - 1 || y > field.topY) return false;
     return y <= field.surfaceY(x, z) + 0.8;
+  }
+
+  /**
+   * Coesão entre grãos encostados (terra molhada/compactada tem isso; areia
+   * pura não tem, mas é o único caminho para o monte chegar aos 30–35° da foto,
+   * porque aumentar o atrito global quebrava o despejo — ver §3d).
+   *
+   * Só age onde a terra está **empilhada**: grão lento, fora das máquinas.
+   * Dois grãos dentro do alcance que estão **se separando** recebem um impulso
+   * que anula parte dessa separação (tração), limitado por `cohesion`. Ela não
+   * empurra, só segura: grão que se aproxima não é afetado, então a terra
+   * continua caindo e assentando normalmente.
+   *
+   * Custo: grade espacial de célula 0,45 m, ~27 vizinhos por grão. Sem isso
+   * seria O(n²) com ~300 grãos por passo.
+   */
+  private applyCohesion(): void {
+    this.bondLinks = 0;
+    this.bondImpulse = 0;
+    const strength = SOIL_CONFIG.cohesion;
+    if (strength <= 0 || this.grains.length < 2) return;
+    const cell = 0.45;
+    const cells = this.bondCells;
+    cells.clear();
+    const keys: number[] = this.bondKeys;
+    keys.length = 0;
+    const reach = SOIL_CONFIG.cohesionRange;
+    const maxSpeed = SOIL_CONFIG.cohesionSpeed;
+
+    for (let i = 0; i < this.grains.length; i += 1) {
+      const grain = this.grains[i];
+      const p = grain.body.translation();
+      // Grão em queda/voando e grão dentro da concha não criam vínculo.
+      const v = grain.body.linvel();
+      const speed = Math.hypot(v.x, v.y, v.z);
+      if (speed > maxSpeed || grain.body.isSleeping()) {
+        keys.push(-1);
+        continue;
+      }
+      if (this.insideMachine(p.x, p.y, p.z)) {
+        keys.push(-1);
+        continue;
+      }
+      const ix = Math.floor(p.x / cell);
+      const iy = Math.floor(p.y / cell);
+      const iz = Math.floor(p.z / cell);
+      const key = ix * 73856093 + iy * 19349663 + iz * 83492791;
+      keys.push(key);
+      let bucket = cells.get(key);
+      if (!bucket) {
+        bucket = [];
+        cells.set(key, bucket);
+      }
+      bucket.push(i);
+    }
+
+    for (let i = 0; i < this.grains.length; i += 1) {
+      const keyA = keys[i];
+      if (keyA < 0) continue;
+      const grainA = this.grains[i];
+      const pa = grainA.body.translation();
+      const va = grainA.body.linvel();
+      const ix = Math.floor(pa.x / cell);
+      const iy = Math.floor(pa.y / cell);
+      const iz = Math.floor(pa.z / cell);
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dz = -1; dz <= 1; dz += 1) {
+            const bucket = cells.get(
+              (ix + dx) * 73856093 + (iy + dy) * 19349663 + (iz + dz) * 83492791,
+            );
+            if (!bucket) continue;
+            for (let b = 0; b < bucket.length; b += 1) {
+              const j = bucket[b];
+              if (j <= i) continue;
+              const grainB = this.grains[j];
+              const pb = grainB.body.translation();
+              let nx = pb.x - pa.x;
+              let ny = pb.y - pa.y;
+              let nz = pb.z - pa.z;
+              const d2 = nx * nx + ny * ny + nz * nz;
+              const limit = (grainA.radius + grainB.radius) * reach;
+              if (d2 > limit * limit || d2 < 1e-8) continue;
+              const d = Math.sqrt(d2);
+              nx /= d;
+              ny /= d;
+              nz /= d;
+              const vb = grainB.body.linvel();
+              // Velocidade de separação (positiva = as pontas se afastando).
+              const vn = (vb.x - va.x) * nx + (vb.y - va.y) * ny + (vb.z - va.z) * nz;
+              if (vn <= 0.02) continue;
+              const massA = grainA.body.mass();
+              const massB = grainB.body.mass();
+              // Impulso que anula `strength` da separação, repartido por massa
+              // reduzida: cada corpo leva o que a lei de ação e reação manda.
+              const jImpulse = vn * strength * ((massA * massB) / (massA + massB));
+              if (jImpulse <= 0) continue;
+              grainA.body.applyImpulse(
+                { x: nx * jImpulse, y: ny * jImpulse, z: nz * jImpulse },
+                true,
+              );
+              grainB.body.applyImpulse(
+                { x: -nx * jImpulse, y: -ny * jImpulse, z: -nz * jImpulse },
+                true,
+              );
+              this.bondLinks += 1;
+              this.bondImpulse += jImpulse;
+            }
+          }
+        }
+      }
+    }
+    // Fim do passo: os baldes da grade ficam para o próximo (nada é liberado
+    // por quadro — a grade é reaproveitada, só esvaziada no começo).
+    for (const bucket of cells.values()) bucket.length = 0;
   }
 
   /**

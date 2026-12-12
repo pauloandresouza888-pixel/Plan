@@ -335,6 +335,61 @@ fim do trecho de teste; paradas em chão limpo, secam. A bancada de imagem
 (`.tmp/maquina.png`, vista `concha` inclusive) não roda física de terra, então
 as sapatas nela saem limpas — a sujeira só aparece no jogo.
 
+## 3m. Rodada 15: mangueira que segue o pistão, coesão medida e pintura gasta
+
+Três pendências atacadas de uma vez, cada uma com o que deu e o que não deu.
+
+**1. Mangueira seguindo o curso do pistão (deu).** Antes havia dois tubos
+`TubeGeometry` estáticos sobre a lança e dois sobre o braço: bonito parado,
+errado em movimento — o tubo atravessava o cilindro. Agora existe `Hose`
+(`src/machines/hose.ts`): uma corrente de 12 elos curtos recalculada a cada
+quadro entre os **mesmos dois corpos e pontos de fixação do pistão**, deslocados
+`±0,19 m` para a lateral. O comprimento de trabalho é o curso máximo, então
+quando o cilindro recolhe sobra mangueira e ela faz barriga para baixo; quando
+estica, fica reta. Nada de geometria nova por quadro: uma `CylinderGeometry`
+compartilhada por todos os elos, só matriz posição/escala/quaternion. Junta
+rompida esconde a mangueira junto com o pistão. São 6 mangueiras (2 por
+pistão: lança, braço, caçamba) = 72 elos; a bancada da máquina foi de 12 792
+para 13 656 triângulos com as mangueiras e 15 456 com o desgaste do item 3.
+
+**2. Coesão entre grãos (deu pouco, e o alvo não foi alcançado).** Era a
+pendência de física da §3d. Implementei vínculo de tração em
+`SoilParticles.applyCohesion()`: grade espacial de célula 0,45 m (27 vizinhos
+por grão, sem O(n²)), e para dois grãos encostados **e lentos** que estão se
+**separando** o impulso anula parte da separação (`cohesion` = 0,85 do passo),
+repartido por massa reduzida. Não empurra, só segura: grão que se aproxima não
+é afetado, e grão dentro da máquina fica fora do vínculo (senão a concha não
+despejava — foi exatamente o que matou as tentativas de atrito em §3d).
+
+| Configuração | Monte 1 | Monte 2 |
+| --- | --- | --- |
+| sem coesão (baseline desta rodada) | 22° (19–23°) | 17° (17–24°) |
+| coesão 0,50 · alcance 1,16 | 22° (16–23°) | 19° (15–27°) |
+| coesão 0,85 · alcance 1,22 | 21° (15–26°) | 24° (18–24°) |
+
+Leitura honesta: **o alvo de 30–35° não foi atingido**. A mediana dos dois
+montes saiu de ~19,5° para ~22,5°, com dispersão grande; uma das simulações até
+piorou. E há um sinal de que a métrica não enxerga melhoria: em **todas** as
+configurações a altura máxima do monte deu **0,75 m cravados** (três células de
+0,25 m), o que é teto de medição do campo de voxels, não do empilhamento. Ou
+seja: parte do "monte raso" que o número mostra pode ser a bancada. O que fica
+no jogo é o vínculo funcionando; o que não fica é a afirmação de que o monte
+agora tem o perfil da foto. Também reverti, por não medir efeito nenhum, uma
+tentativa de impedir o depósito em voxel de escorrer para a coluna vizinha mais
+baixa (desnível máximo de 0,5 m): o ângulo saiu idêntico ao da rodada anterior,
+então o código voltou como estava.
+
+**3. Pintura gasta (deu, é desenho).** A lâmina de corte da caçamba passou a
+ser desenhada em **aço nu** (é o que raspa o chão o dia inteiro), com duas
+lascas de aço nas quinas da chapa e uma faixa de desgaste acima da lâmina. Na
+lança, um risco de aço na quina de baixo e uma mancha de tinta lascada no pé —
+onde a máquina encosta na pilha. É cor e chapa fina, não textura: não muda peso
+nem física.
+
+Estado da suíte depois das três frentes: **142 → 143 checagens, todas passando**
+(`check:earth` continua com o volume de 4 215,188 m³ invariante; `check:operacao`
+confere a sujeira nas sapatas da rodada 14).
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
@@ -344,8 +399,10 @@ as sapatas nela saem limpas — a sujeira só aparece no jogo.
   0,25 m**, não o desenho de elos da foto. A **sujeira nas sapatas** é tinta
   por instância, não um acúmulo de geometria: não muda a silhueta do elo.
 - **Monte/pilha**: a forma vem do material físico (grãos e torrões), sem arte
-  dedicada de pilha. Com a resistência ao rolamento o monte já sai em 22–24°,
-  mas terra solta real fica em 30–35°: falta **coesão** (o solver não tem).
+  dedicada de pilha. Com a resistência ao rolamento e a **coesão entre grãos**
+  da §3m o monte sai em 21–24°, mas terra solta real fica em 30–35°: o vínculo
+  de tração ajuda e ainda **não** fecha a diferença (e a altura medida satura
+  em 0,75 m, teto da bancada).
 - **A concha se enterra em 1 de 3 sementes** da bancada (esforço 784 %, 0/5
   ciclos cortando): o gesto roteirizado desce até morder e, se pegar terra
   solta, afunda em vez de cortar.
