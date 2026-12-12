@@ -54,6 +54,10 @@ a interpolação do surface nets — o canto é a média das 8 células.
 Medição depois das correções: **0 fresta** na varredura de imagem, nenhuma linha
 na emenda, colisor igual à tela (58 250 triângulos).
 
+![Terra suave em perspectiva](img/terra-rodada4-3d.png)
+
+![Terra suave visto de cima](img/terra-rodada4-topo.png)
+
 ## 2. Escavação: a pá morde e abre buraco
 
 O corte deixou de ser tudo-ou-nada por célula. `cutCoverage` devolve a **fração**
