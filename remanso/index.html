@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0e1b2a" />
+<meta name="description" content="Remanso — um lago tranquilo para pescar sem pressa. Um jogo indie relaxante no navegador." />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>Remanso — um lago para respirar</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230e2436'/%3E%3Cpath d='M8 40h48v12H8z' fill='%232f8f8a'/%3E%3Ccircle cx='44' cy='22' r='9' fill='%23ffd27a'/%3E%3Cpath d='M6 52q10-6 20 0t20 0 12 0' stroke='%238fe0d6' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+<div id="game">
+  <canvas id="scene" aria-label="Um lago ao entardecer"></canvas>
+
+  <!-- HUD -->
+  <div id="hud">
+    <header class="topbar">
+      <div class="chips">
+        <div class="pill coin" title="Moedas">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.5v9M9.4 9.6h4.2a2.1 2.1 0 010 4.2H10"/></svg>
+          <span id="hudCoins">0</span>
+        </div>
+        <div class="pill" id="clockPill" title="Hora no lago">
+          <span class="skyicon" id="hudSkyIcon">
+            <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2.6v2.3M12 19.1v2.3M2.6 12h2.3M19.1 12h2.3M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></svg>
+            <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.6 8.6 0 019.8 4a8.8 8.8 0 1010.2 10.2z"/></svg>
+          </span>
+          <span id="hudClock">06:00</span>
+        </div>
+        <div class="pill spot" id="spotPill"><span id="hudSpot">Píer do Remanso</span></div>
+        <div class="pill luck hidden" id="luckPill" title="Sorte (soltar peixes aumenta)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18c0-7 5-12 13-13 1 8-4 13-11 13H5z"/><path d="M5 18c2.4-1.2 4.6-3.4 7-7"/></svg>
+          <span id="hudLuck">+0%</span>
+        </div>
+      </div>
+      <div class="tools">
+        <button class="chip" id="btnJournal" aria-label="Diário de peixes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="3.2" width="15" height="17.6" rx="2.2"/><path d="M8.4 3.4v17.2M11.6 8.2h4.6M11.6 12h4.6"/></svg>
+          <span>Diário</span>
+        </button>
+        <button class="chip" id="btnShop" aria-label="Loja">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 8.2h14.8l-1.3 10.4a2 2 0 01-2 1.8H7.9a2 2 0 01-2-1.8L4.6 8.2z"/><path d="M8.8 8.2V6.4a3.2 3.2 0 016.4 0v1.8"/></svg>
+          <span>Loja</span>
+        </button>
+        <button class="chip icon-only" id="btnSound" aria-label="Som">
+          <svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.4h3.2L12 5.6v12.8L7.2 14.6H4z"/><path d="M15.4 8.6a4.8 4.8 0 010 6.8M17.8 6a8 8 0 010 12"/></svg>
+          <svg class="i-off hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.4h3.2L12 5.6v12.8L7.2 14.6H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+        </button>
+        <button class="chip icon-only" id="btnMenu" aria-label="Menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="hint" id="hint">Segure para arremessar</div>
+
+    <div class="tension hidden" id="tension" aria-hidden="true">
+      <div class="tension-head">
+        <span id="tenLabel">Linha</span>
+        <span id="tenFish">Peixe</span>
+      </div>
+      <div class="track ten">
+        <div class="safe-band" id="safeBand"></div>
+        <div class="fill" id="tenFill"></div>
+        <div class="pin" id="tenPin"></div>
+      </div>
+      <div class="track prog">
+        <div class="fill" id="progFill"></div>
+      </div>
+    </div>
+
+    <div class="bite-badge hidden" id="biteBadge"><span>!</span></div>
+
+    <button class="action" id="btnAction" aria-label="Arremessar">
+      <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+        <circle class="ring-bg" cx="50" cy="50" r="46"></circle>
+        <circle class="ring-fg" id="ringFg" cx="50" cy="50" r="46"></circle>
+      </svg>
+      <span id="actionLabel">Arremessar</span>
+      <small id="actionSub">segure</small>
+    </button>
+
+    <div class="toasts" id="toasts"></div>
+    <div class="offline-tip" id="offlineTip">sem conexão · o lago continua aqui</div>
+  </div>
+
+  <!-- START -->
+  <div class="screen" id="screenStart">
+    <div class="start-art">
+      <div class="start-moon"></div>
+      <div class="start-hills a"></div>
+      <div class="start-hills b"></div>
+      <div class="start-water">
+        <div class="glitter"></div>
+      </div>
+      <div class="start-boat">
+        <div class="hull"></div><div class="angler"></div><div class="rodline"></div>
+      </div>
+    </div>
+    <div class="start-copy">
+      <p class="kicker">um jogo indie pra desacelerar</p>
+      <h1>Remanso</h1>
+      <p class="sub">Um lago imenso, peixes curiosos e nenhuma pressa.<br/>Pesque, respire, volte sempre.</p>
+      <button class="btn primary big" id="btnStart">Começar a pescar</button>
+      <p class="micro">Melhor na horizontal · som ligado</p>
+      <p class="micro dim">Segure para arremessar · toque na fisgada · segure e solte na tensão</p>
+    </div>
+  </div>
+
+  <!-- ROTATE -->
+  <div class="screen rotate" id="screenRotate">
+    <div class="rotate-box">
+      <div class="rotate-phone"><span></span></div>
+      <h2>Deite o celular</h2>
+      <p>O Remanso foi desenhado bem largo, como um lago de verdade.</p>
+      <button class="btn ghost" id="btnPlayAnyway">Jogar assim mesmo</button>
+    </div>
+  </div>
+
+  <!-- DIÁRIO -->
+  <div class="modal hidden" id="modalJournal">
+    <div class="panel wide">
+      <header class="panel-head">
+        <div>
+          <h2>Diário do lago</h2>
+          <p class="muted" id="journalProgress">0 de 18 espécies</p>
+        </div>
+        <button class="close" data-close aria-label="Fechar">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="journal-grid" id="journalGrid"></div>
+    </div>
+  </div>
+
+  <!-- LOJA -->
+  <div class="modal hidden" id="modalShop">
+    <div class="panel wide">
+      <header class="panel-head">
+        <div>
+          <h2>Armazém do Zé</h2>
+          <p class="muted">Troque o que pescou por equipamento melhor.</p>
+        </div>
+        <div class="shop-right">
+          <div class="pill coin small">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.5v9M9.4 9.6h4.2a2.1 2.1 0 010 4.2H10"/></svg>
+            <span id="shopCoins">0</span>
+          </div>
+          <button class="close" data-close aria-label="Fechar">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="tabs" id="shopTabs">
+        <button class="tab active" data-tab="rod">Varas</button>
+        <button class="tab" data-tab="line">Linhas</button>
+        <button class="tab" data-tab="bait">Iscas</button>
+        <button class="tab" data-tab="spot">Lugares</button>
+      </div>
+      <div class="shop-list" id="shopList"></div>
+    </div>
+  </div>
+
+  <!-- MENU -->
+  <div class="modal hidden" id="modalMenu">
+    <div class="panel narrow">
+      <header class="panel-head">
+        <h2>Uma pausa</h2>
+        <button class="close" data-close aria-label="Fechar">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="menu-list">
+        <button class="btn ghost wide-btn" id="btnHowTo">Como pescar</button>
+        <button class="btn ghost wide-btn" id="btnToggleSound"><span id="menuSoundLabel">Som ligado</span></button>
+        <button class="btn ghost wide-btn" id="btnPhoto">Salvar uma foto do lago</button>
+        <button class="btn ghost wide-btn danger" id="btnReset">Recomeçar do zero</button>
+      </div>
+      <p class="micro dim center">Remanso · feito com carinho para o seu intervalo.<br/>O progresso fica salvo neste aparelho.</p>
+    </div>
+  </div>
+
+  <!-- COMO JOGAR -->
+  <div class="modal hidden" id="modalHowTo">
+    <div class="panel narrow">
+      <header class="panel-head">
+        <div>
+          <h2>Como pescar</h2>
+          <p class="muted">Sem pressa. Nada aqui pode dar errado de verdade.</p>
+        </div>
+        <button class="close" data-close aria-label="Fechar">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <ol class="steps">
+        <li><b>Arremesse</b><span>Segure o botão, solte na força que quiser. Mais longe = mais fundo = peixes maiores.</span></li>
+        <li><b>Espere a fisgada</b><span>Você vê os peixes chegando lá embaixo. Quando aparecer o <b>!</b>, toque rápido.</span></li>
+        <li><b>Traga ele</b><span>Segure para recolher. Se a linha ficar vermelha, solte pra ela respirar. Repita até o peixe chegar.</span></li>
+        <li><b>Escolha</b><span>Vender rende moedas. Soltar rende <b>sorte</b> e o peixe continua no diário.</span></li>
+        <li><b>O lago muda</b><span>Manhã, tarde, entardecer e noite têm peixes diferentes. O relógio corre sozinho.</span></li>
+      </ol>
+      <button class="btn primary wide-btn" data-close>Bora</button>
+    </div>
+  </div>
+
+  <!-- CAPTURA -->
+  <div class="modal hidden" id="modalCatch">
+    <div class="panel catch">
+      <div class="catch-top">
+        <canvas id="catchFish" width="440" height="220" aria-hidden="true"></canvas>
+        <span class="rarity" id="catchRarity">Raro</span>
+        <span class="record-badge hidden" id="catchRecord">novo recorde!</span>
+      </div>
+      <div class="catch-body">
+        <h2 id="catchName">Peixe</h2>
+        <p class="catch-desc" id="catchDesc"></p>
+        <div class="catch-stats">
+          <div><span>Tamanho</span><strong id="catchLen">—</strong></div>
+          <div><span>Peso</span><strong id="catchWeight">—</strong></div>
+          <div><span>Valor</span><strong id="catchPrice">—</strong></div>
+        </div>
+        <div class="row">
+          <button class="btn ghost" id="btnRelease">Soltar <small>+sorte</small></button>
+          <button class="btn primary" id="btnSell">Vender</button>
+        </div>
+        <p class="micro dim center" id="catchFirst"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="flash" id="flash"></div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
