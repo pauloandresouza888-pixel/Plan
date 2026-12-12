@@ -105,6 +105,10 @@ async function main(): Promise<void> {
 
   truck.engine.toggleIgnition();
   excavator.engine.toggleIgnition();
+  // O jogo desliga o dano por padrão (despejar terra quebrava a máquina). Esta
+  // bancada testa o **mecanismo** de ruptura, então liga o dano de propósito.
+  truck.setDamageEnabled(true);
+  excavator.setDamageEnabled(true);
 
   const step = (count: number, truckControls?: MachineControls, excavatorControls?: MachineControls): void => {
     for (let i = 0; i < count; i++) {
