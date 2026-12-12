@@ -1,10 +1,10 @@
 # Remanso 🎣
 
-**Um lago enorme, um píer de madeira e nenhuma pressa.**
+**Um lago enorme, um barco de madeira e nenhuma pressa.**
 
-Remanso é um jogo de pesca indie para navegador: gráficos cartoon desenhados em canvas, ciclo completo de dia (amanhecer → tarde dourada → noite estrelada com vaga-lumes), som 100% procedural (Web Audio, zero arquivos de áudio) e controles pensados para o dedão, em celular na horizontal.
+Remanso é um jogo de pesca indie para navegador, agora em **2,5D**: os modelos são 3D de verdade (casco, ilhas, pinheiros, pedras, peixes), mas tudo é desenhado num canvas 2D com uma câmera de perseguição — o charme do traço à mão com a profundidade de um mundo 3D.
 
-![Amanhecer no píer](screenshots/04-amanhecer-ilha.png)
+![Amanhecer no píer](screenshots/3d-01-manha.png)
 
 ## Jogar
 
@@ -12,63 +12,75 @@ Remanso é um jogo de pesca indie para navegador: gráficos cartoon desenhados e
 node tools/serve.mjs      # http://localhost:8080
 ```
 
-Abre no navegador. Nada para instalar, nada para compilar — é só `index.html` + ES modules. No celular, abra o mesmo endereço e gire para a horizontal.
+Abre no navegador, sem instalar nada. No celular, gire para a horizontal.
 
 ## Como se joga
 
 | Momento | O que fazer |
 | --- | --- |
-| Arremessar | **Segure** para carregar a força e **solte** no ponto que você quiser alcançar |
-| Esperar | A boia balança, os peixes passam embaixo. Quando a boia afunda… |
+| Navegar | **Arraste a tela** (ou setas/WASD no desktop) para remar e virar. O barco desliza pelo lago |
+| Arremessar | **Segure o botão** para carregar a força e **solte** onde quiser que a boia caia |
+| Esperar | A boia balança, os peixes passam lá embaixo. Quando ela afunda… |
 | Fisgar | **Toque** rápido — a janela é generosa |
-| Brigar | **Segure** para recolher, **solte** quando a barra de tensão subir. Se ficar vermelha aparece um *SOLTE!* e a linha canta |
+| Brigar | **Segure** para recolher, **solte** quando a barra de tensão subir. Se ficar vermelha aparece um *SOLTE!* |
 | Guardar | Cartão de captura: vender por moedas ou guardar no diário |
 
-Ninguém perde nada. Se a linha arrebentar, o peixe vai embora, você respira e arremessa de novo — sem vidas, sem tempo, sem game over.
+Ninguém perde nada: se a linha arrebentar, o peixe vai embora, você respira e arremessa de novo.
 
-## O que tem no lago
+## O lago
 
+- **~840 m de diâmetro** de água para percorrer: píer, ilhas com pinheiros, banco de juncos, águas abertas. A posição onde você para muda os peixes que aparecem.
 - **18 espécies** com horário, profundidade e isca preferida: de lambari a pirarucu, incluindo um peixe-fantasma que só aparece de madrugada.
-- **3 lugares**: Píer do Remanso, Barco do Zé e Ilha das Garças — cada um com seu cenário, seus peixes e sua luz.
-- **Loja** com 4 varas, 3 linhas, 5 iscas e uma lanterna para pescar de noite.
-- **Diário** que preenche sozinho: silhueta, tamanho recorde, peso, hora e isca de cada captura.
-- **Ciclo de dia** de ~24 minutos: paleta, sombras, reflexo na água, estrelas, lua e vaga-lumes mudam junto. O relógio do HUD mostra a hora do lago.
-- **Câmera lateral com mergulho**: o que está acima da linha d'água e o que está embaixo, com raios de luz, algas, lixo sazonal e cardumes de fundo.
-- **Som procedural**: pad ambiente que muda de acorde com a hora, água, fisgada, recolhimento, linha cantando e um *plim* de captura. Tudo sintetizado na hora, com botão de mudo.
+- **Loja** com 4 varas, 3 linhas, 5 iscas, 3 lugares e uma lanterna para pescar de noite.
+- **Diário** que preenche sozinho: silhueta, recorde, peso, hora e isca de cada captura.
+- **Ciclo de dia** de ~8 minutos: paleta, sombras, reflexo, estrelas, lua e vaga-lumes mudam junto.
+- **Som procedural**: pads, água, linha cantando, fisgada. Tudo sintetizado, zero arquivos.
+
+## 2,5D de verdade (e a câmera clássica)
+
+O mundo é 3D: `src/g3d.js` projeta vértices com perspectiva, ordena faces por profundidade, aplica luz plana por face e névoa por distância. `src/models3d.js` monta os modelos low-poly (casco, ilha, pinheiro, pedra, junco, peixe, cabana) e `src/scene3d.js` compõe o céu, as serras, a água em anéis, os reflexos e o barco.
+
+O pescador é desenhado à mão por cima do barco — um personagem ilustrado num mundo 3D, como nos indies de que a gente gosta.
+
+No menu (**⋮ → Câmera**) você alterna entre a **2,5D** (padrão, com barco e lago navegável) e a **clássica** de lado, com o píer fixo.
 
 ## Controles
 
-- **Celular (horizontal)**: botão grande no canto — toque, segure, solte. Arrastar na tela muda o ângulo do arremesso.
-- **Desktop**: mouse no botão ou **espaço**; `J` diário, `L` loja, `Esc` menu.
-- Botões de diário, loja, som, foto e ajuda ficam na barra de cima.
+- **Celular (horizontal)**: arraste para navegar; botão grande no canto para arremessar/recolher.
+- **Desktop**: setas ou WASD para remar, espaço/mouse no botão para pescar; `J` diário, `L` loja, `Esc` menu.
 
 ## Estrutura
 
 ```
 remanso/
   index.html      casca da página (HUD, telas, modais)
-  style.css       interface, tipografia, layout para alturas pequenas
+  style.css       interface, tipografia, layout para telas baixas
   src/
-    main.js       boot, loop, ligação entre simulação, cena e UI
+    main.js       boot, loop, entrada (arrasto/setas), ligação entre sim, cena e UI
+    g3d.js        mini pipeline 3D: câmera, projeção, faces, névoa, ordenação
+    models3d.js   modelos low-poly (barco, ilha, pinheiro, pedra, peixe, cabana)
+    scene3d.js    mundo 2,5D: céu, serras, água, ilhas, barco, pescador, linha
+    scene.js      cena clássica 2D (alternativa no menu)
+    sail.js       física do barco, leme, colisão com ilhas, lugares do lago
+    life3d.js     cardumes 3D que nadam em volta do barco
     sim.js        máquina de estados da pescaria (carga, voo, espera, fisga, briga)
     species.js    tabela de peixes, raridade, tamanhos, rolagem de captura
     gear.js       varas, linhas, iscas, lugares e stats derivados
-    state.js      save em localStorage, normalização, dinheiro e diário
-    scene.js      desenho do mundo: céu, montanhas, água, cenários, pescador
+    state.js      save em localStorage, normalização, dinheiro, diário e barco
     palette.js    paletas por hora do dia
-    fishart.js    peixes vetoriais procedurais
-    life.js       cardumes, juncos, algas e vaga-lumes
+    fishart.js    peixes vetoriais (cartão do diário e cena clássica)
+    life.js       vida da cena clássica
     fx.js         respingos, bolhas, penas, folhas
     audio.js      sintetizador (pads, água, linha, UI)
     ui.js         HUD, modais, loja, diário, cartão de captura
-    util.js       matemática e helpers de canvas
 tools/
   serve.mjs       servidor estático sem dependências
   smoke.mjs       teste de lógica headless (7200 rolagens, ciclo completo)
   ui-test.mjs     teste de UI em jsdom
-  boot-test.mjs   sobe o jogo inteiro e joga uma pescaria de ponta a ponta
-  balance.mjs     mede duração, captura e arrebentamento por peixe e por equipamento
-  render.mjs      gera os PNGs de screenshots/ (@napi-rs/canvas)
+  boot-test.mjs   sobe o jogo inteiro: navega, arremessa, briga, vende e salva
+  balance.mjs     duração, captura e arrebentamento por peixe e por equipamento
+  render.mjs      PNGs da cena clássica
+  render3d.mjs    PNGs da cena 2,5D
 ```
 
 ## Testes
@@ -76,11 +88,11 @@ tools/
 ```bash
 node tools/smoke.mjs        # lógica, 18 espécies, ciclo completo
 node tools/ui-test.mjs      # DOM, loja, diário, cartão, botões
-node tools/boot-test.mjs    # partida real: arremessa, fisga, briga, vende, salva
-node tools/balance.mjs      # curva de dificuldade (use --sloppy para o jogador desatento)
+node tools/boot-test.mjs    # partida real, incluindo navegar com arrasto
+node tools/balance.mjs      # curva de dificuldade (--sloppy para o desatento)
 ```
 
-O `boot-test` e o `ui-test` precisam de `jsdom`:
+`ui-test`, `boot-test` e os renderizadores precisam de `jsdom` e `@napi-rs/canvas`:
 
 ```bash
 mkdir -p /tmp/cv && cd /tmp/cv && npm i jsdom @napi-rs/canvas
@@ -88,10 +100,10 @@ mkdir -p /tmp/cv && cd /tmp/cv && npm i jsdom @napi-rs/canvas
 
 ## Balanço atual
 
-Com equipamento inicial e um jogador calmo (reação ~0,25 s), a briga dura de **3 s** (lambari) a **17 s** (pirarucu), com 100 % de captura; para quem se distrai, o arrebentamento sobe de 4 % (lambari) a 74 % (pirarucu). Equipamento melhor encurta as brigas em ~30 % e aumenta a margem de tensão. Números completos: `node tools/balance.mjs`.
+Com equipamento inicial e um jogador calmo (reação ~0,25 s): de **3 s** (lambari) a **17 s** (pirarucu), 100 % de captura. Para quem se distrai, o arrebentamento sobe de 4 % a 74 %. Equipamento melhor encurta as brigas em ~30 %.
 
 ## Notas
 
-- Zero dependências em runtime, zero requisições externas: fontes do sistema, arte vetorial, áudio sintetizado.
-- O save fica em `localStorage` (`remanso.save.v2`) e é tolerante a versões antigas.
-- Desenhado para 60 fps com `devicePixelRatio` limitado a 2 e densidade de detalhe reduzida em telas pequenas.
+- Zero dependências em runtime e zero requisições externas.
+- O save fica em `localStorage` (`remanso.save.v2`) e inclui a posição do barco.
+- A grade de água e os cardumes ficam mais leves em telas pequenas.

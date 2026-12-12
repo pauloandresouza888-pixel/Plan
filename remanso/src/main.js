@@ -4,7 +4,14 @@ import {
   buy, equip, caughtCount, HOURS_PER_SEC, SAVE_KEY,
 } from './state.js';
 import { paletteAt, periodName } from './palette.js';
-import { computeView, buildScenery, drawWorld } from './scene.js';
+import {
+  computeView as view3d, buildScenery as scenery3d, drawWorld as world3d,
+} from './scene3d.js';
+import {
+  computeView as view2d, buildScenery as scenery2d, drawWorld as world2d,
+} from './scene.js';
+import { Boat, spotAt, dragToInput } from './sail.js';
+import { LakeLife3D } from './life3d.js';
 import { FishingSim } from './sim.js';
 import { FX } from './fx.js';
 import { LakeLife } from './life.js';
@@ -22,8 +29,28 @@ audio.muted = !!G.settings.muted;
 
 const fx = new FX();
 const life = new LakeLife();
-let view = computeView(1, 1);
-let scenery = buildScenery(view);
+const life3d = new LakeLife3D();
+life3d.reset();
+
+const is3d = () => G.settings.camera !== 'classic';
+const boat = new Boat(G.boat);
+boat.load(G.boat);
+
+const sailInput = { steer: 0, throttle: 0 };
+let dragging = false;
+let dragX = 0;
+let dragY = 0;
+const keys = { left: false, right: false, up: false, down: false };
+
+function buildView(W, H) {
+  return is3d() ? view3d(W, H) : view2d(W, H);
+}
+function buildSceneryFor(v) {
+  return is3d() ? scenery3d(v) : scenery2d(v);
+}
+
+let view = buildView(1, 1);
+let scenery = buildSceneryFor(view);
 let dpr = 1;
 let shake = 0;
 let pendingCatch = null;
@@ -101,6 +128,7 @@ const ui = new UI(G, audio, {
   onPress: () => {
     audio.init();
     if (!started) return;
+    if (is3d() && sim.state === 'idle') boat.speed *= 0.12;
     sim.press(view);
   },
   onRelease: () => {
@@ -120,6 +148,16 @@ const ui = new UI(G, audio, {
   onSoundChange: () => {
     audio.setMuted(G.settings.muted);
     saveState(G, true);
+  },
+  onCamera: () => {
+    G.settings.camera = is3d() ? 'classic' : '25d';
+    view = buildView(view.W, view.H);
+    scenery = buildSceneryFor(view);
+    fx.reset(view.W, view.H, view.waterY);
+    life.reset(view.W, view.H, view.waterY);
+    saveState(G, true);
+    ui.toast(is3d() ? 'Câmera 2,5D: navegue pelo lago' : 'Câmera clássica de lado', 'teal', '🎥');
+    handleOrientation();
   },
   onPhoto: () => savePhoto(),
   onReset: () => {
@@ -148,7 +186,7 @@ function startGame() {
   ui.hideStart();
   G.settings.seenIntro = true;
   saveState(G, true);
-  ui.setHint('Segure o botão para arremessar');
+  ui.setHint(is3d() ? 'Arraste para navegar · segure o botão para pescar' : 'Segure o botão para arremessar');
   if (G.stats.catches === 0) setTimeout(() => ui.toast('Dica: segure, solte e espere o "!"', 'teal', '🎣'), 1400);
   else if (caughtCount(G) >= 18) setTimeout(() => ui.toast('Seu diário está completo. O lago agradece.', 'gold', '📖'), 1200);
   handleOrientation();
@@ -213,8 +251,8 @@ function resize() {
   canvas.style.width = W + 'px';
   canvas.style.height = H + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  view = computeView(W, H);
-  scenery = buildScenery(view);
+  view = buildView(W, H);
+  scenery = buildSceneryFor(view);
   fx.reset(W, H, view.waterY);
   life.reset(W, H, view.waterY);
   handleOrientation();
@@ -238,12 +276,36 @@ function update(dt) {
   const pal = paletteAt(G.hour);
   const paused = ui.anyOpen();
 
-  if (started && !paused) sim.update(dt, view);
+  if (started && !paused) {
+    // barco: só navega quando não está pescando
+    const sailing = is3d() && sim.state === 'idle';
+    let inp = { steer: 0, throttle: 0 };
+    if (sailing) {
+      inp = { ...sailInput };
+      if (keys.left) inp.steer = -1;
+      if (keys.right) inp.steer = 1;
+      if (keys.up) inp.throttle = Math.max(inp.throttle, 1);
+      if (keys.down) inp.throttle = 0;
+    }
+    boat.update(dt, inp, scenery);
+    if (is3d()) {
+      const spot = spotAt(boat.x, boat.z, scenery);
+      if (spot !== G.equipped.spot && sim.state === 'idle') {
+        G.equipped.spot = spot;
+        ui.toast(`Chegando em ${spotName(spot)}`, 'teal', '📍');
+      }
+    }
+    sim.update(dt, view);
+  } else if (is3d()) {
+    boat.update(dt, { steer: 0, throttle: 0 }, scenery);
+  }
+  if (is3d()) life3d.update(dt, { boat });
 
   const env = {
     W: view.W, H: view.H, waterY: view.waterY, scale: view.scale,
     charX: view.charX, deckY: view.deckY, view, pal, t: performance.now() / 1000,
     hour: G.hour, scenery, sim, fx, life, lantern: !!G.unlocks.lantern,
+    boat, fish3d: life3d.fish,
   };
   fx.update(dt, env);
   life.update(dt, env);
@@ -255,6 +317,7 @@ function update(dt) {
   saveAcc += dt;
   if (saveAcc > 5) {
     saveAcc = 0;
+    if (is3d()) G.boat = boat.toJSON();
     saveState(G);
   }
   envRef = env;
@@ -271,8 +334,13 @@ function render() {
   if (shake > 0.01) {
     ctx.translate(rand(-1, 1) * shake * 10, rand(-1, 1) * shake * 7);
   }
-  drawWorld(ctx, env);
+  if (is3d()) world3d(ctx, env);
+  else world2d(ctx, env);
   ctx.restore();
+}
+
+function spotName(id) {
+  return { pier: 'Píer do Remanso', boat: 'águas abertas', island: 'Ilha das Garças' }[id] || 'o lago';
 }
 
 function frame(now) {
@@ -301,6 +369,49 @@ function boot() {
     else last = performance.now();
   });
 
+  /* navegar: arrasto na tela (celular) e setas (desktop) */
+  const resetDrag = () => {
+    dragging = false;
+    sailInput.steer = 0;
+    sailInput.throttle = 0;
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!started || ui.anyOpen() || !is3d()) return;
+    dragging = true;
+    dragX = e.clientX;
+    dragY = e.clientY;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - dragX;
+    const dy = e.clientY - dragY;
+    const inp = dragToInput(dx, dy, Math.hypot(dx, dy));
+    sailInput.steer = inp.steer;
+    sailInput.throttle = inp.throttle;
+    // arrastar mais de 60px reancorou o "manche": segue o dedo
+    if (Math.hypot(dx, dy) > 70) {
+      dragX = e.clientX - dx * 0.35;
+      dragY = e.clientY - dy * 0.35;
+    }
+  });
+  canvas.addEventListener('pointerup', resetDrag);
+  canvas.addEventListener('pointercancel', resetDrag);
+  canvas.addEventListener('pointerleave', resetDrag);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = true;
+    else if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+    else if (e.key === 'ArrowUp' || e.key === 'w') keys.up = true;
+    else if (e.key === 'ArrowDown' || e.key === 's') keys.down = true;
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = false;
+    else if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+    else if (e.key === 'ArrowUp' || e.key === 'w') keys.up = false;
+    else if (e.key === 'ArrowDown' || e.key === 's') keys.down = false;
+  });
+
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('contextmenu', (e) => {
     if (e.target === canvas) e.preventDefault();
@@ -311,7 +422,7 @@ function boot() {
   }, { passive: true });
 
   if (!G.settings.seenIntro) ui.setHint('Toque em começar');
-  window.remanso = { G, sim, ui, audio, view: () => view, save: () => saveState(G, true) };
+  window.remanso = { G, sim, ui, audio, boat, view: () => view, scenery, save: () => saveState(G, true) };
   requestAnimationFrame(frame);
 }
 

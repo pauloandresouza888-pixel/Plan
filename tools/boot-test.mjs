@@ -210,6 +210,25 @@ assert(sawZeroCost, 'snap não custa moedas');
 assert(/solte/i.test(fightHint), 'dica ensina a soltar: ' + fightHint);
 assert(fightHintUp, 'dica sobe pra não cobrir o painel de tensão');
 
+/* 11) navegar: arrasto na tela move o barco */
+R.boat.x = 0; R.boat.z = 40; R.boat.head = 0; R.boat.speed = 0;
+step(2);
+const cv = $('scene');
+const x0 = R.boat.z;
+cv.dispatchEvent(new w.MouseEvent('pointerdown', { clientX: 420, clientY: 300, bubbles: true }));
+cv.dispatchEvent(new w.MouseEvent('pointermove', { clientX: 420, clientY: 390, bubbles: true }));
+step(150);
+const moved = R.boat.z - x0;
+assert(moved > 1.5, 'barco navegou ' + moved.toFixed(2) + ' m');
+cv.dispatchEvent(new w.MouseEvent('pointerup', { bubbles: true }));
+step(120);
+assert(R.boat.speed < 2.6, 'barco desacelerou: ' + R.boat.speed.toFixed(2));
+assert(['pier', 'boat', 'island'].includes(R.G.equipped.spot), 'lugar válido: ' + R.G.equipped.spot);
+// longe do píer o lugar vira águas abertas
+R.boat.x = 120; R.boat.z = 40; step(3);
+assert(R.G.equipped.spot === 'boat', 'em águas abertas: ' + R.G.equipped.spot);
+console.log('  navegou ' + moved.toFixed(1) + ' m em 2,5 s · lugar agora: ' + R.G.equipped.spot);
+
 assert(errors.length === 0, 'erros de runtime: ' + errors.map(String).join(' | '));
 
 console.log('OK BOOT');

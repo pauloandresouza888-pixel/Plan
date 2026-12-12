@@ -1268,7 +1268,7 @@ function drawIslandPlatform(ctx, env) {
 }
 
 /* ---------------- pescador ---------------- */
-function drawAngler(ctx, env) {
+export function drawAngler(ctx, env) {
   const { view, pal } = env;
   const sim = env.sim;
   const s = view.scale;

@@ -17,7 +17,8 @@ export function defaultState() {
     equipped: { rod: 'bambu', line: 'fina', bait: 'minhoca', spot: 'pier' },
     luck: 0,
     stats: { casts: 0, catches: 0, releases: 0, sold: 0, bestPrice: 0, playTime: 0 },
-    settings: { muted: false, seenIntro: false, screen: 'auto' },
+    settings: { muted: false, seenIntro: false, screen: 'auto', camera: '25d' },
+    boat: { x: 0, z: 6, head: Math.PI },
     flags: {},
   };
 }
@@ -29,6 +30,11 @@ function normalize(raw) {
   G.settings = { ...d.settings, ...(raw.settings || {}) };
   G.stats = { ...d.stats, ...(raw.stats || {}) };
   G.flags = { ...d.flags, ...(raw.flags || {}) };
+  G.boat = {
+    x: Number(raw.boat?.x) || 0,
+    z: Number.isFinite(raw.boat?.z) ? Number(raw.boat.z) : 6,
+    head: Number.isFinite(raw.boat?.head) ? Number(raw.boat.head) : Math.PI,
+  };
   G.caught = raw.caught && typeof raw.caught === 'object' ? raw.caught : {};
   G.unlocks = {
     rod: Array.isArray(raw.unlocks?.rod) ? raw.unlocks.rod.filter((id) => findGear('rod', id)) : d.unlocks.rod,

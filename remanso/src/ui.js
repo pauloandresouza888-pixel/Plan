@@ -33,7 +33,7 @@ export class UI {
       start: $('screenStart'), rotate: $('screenRotate'),
       journalGrid: $('journalGrid'), journalProgress: $('journalProgress'),
       shopCoins: $('shopCoins'), shopTabs: $('shopTabs'), shopList: $('shopList'),
-      menuSound: $('menuSoundLabel'),
+      menuSound: $('menuSoundLabel'), menuCamera: $('menuCameraLabel'),
       catchCanvas: $('catchFish'), catchName: $('catchName'), catchDesc: $('catchDesc'),
       catchRarity: $('catchRarity'), catchRecord: $('catchRecord'), catchLen: $('catchLen'),
       catchWeight: $('catchWeight'), catchPrice: $('catchPrice'), catchFirst: $('catchFirst'),
@@ -69,10 +69,17 @@ export class UI {
 
     document.getElementById('btnJournal').addEventListener('click', () => this.openJournal());
     document.getElementById('btnShop').addEventListener('click', () => this.openShop());
-    document.getElementById('btnMenu').addEventListener('click', () => this.openModal('modalMenu'));
+    document.getElementById('btnMenu').addEventListener('click', () => {
+      this.updateCameraLabel();
+      this.openModal('modalMenu');
+    });
     document.getElementById('btnSound').addEventListener('click', () => this.toggleSound());
     document.getElementById('btnHowTo').addEventListener('click', () => this.openModal('modalHowTo'));
     document.getElementById('btnToggleSound').addEventListener('click', () => this.toggleSound());
+    document.getElementById('btnCamera').addEventListener('click', () => {
+      this.api.onCamera?.();
+      this.updateCameraLabel();
+    });
     document.getElementById('btnPhoto').addEventListener('click', () => { this.api.onPhoto?.(); this.closeAll(); });
     document.getElementById('btnStart').addEventListener('click', () => this.api.onStart?.());
     document.getElementById('btnPlayAnyway').addEventListener('click', () => {
@@ -168,6 +175,11 @@ export class UI {
   showStart() { this.el.start.style.display = 'flex'; }
   hideStart() { this.el.start.style.display = 'none'; }
   showRotate() { this.el.rotate.classList.add('show'); }
+  updateCameraLabel() {
+    if (!this.el.menuCamera) return;
+    this.el.menuCamera.textContent = this.G.settings.camera === 'classic' ? 'Câmera clássica' : 'Câmera 2,5D';
+  }
+
   hideRotate() { this.el.rotate.classList.remove('show'); }
 
   openJournal() {
