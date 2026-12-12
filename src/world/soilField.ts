@@ -46,6 +46,8 @@ export class SoilField {
 
   /** Fração de preenchimento por célula (0 = vazio, FILL_MAX = cheia). */
   readonly fill: Uint16Array;
+  /** Compactação por célula (0 solta … 255 pisada) — desenho, não física. */
+  readonly compaction: Uint8Array;
   /** Volume total de terra nos voxels (m³), mantido de forma incremental. */
   voxelVolume = 0;
 
@@ -71,8 +73,55 @@ export class SoilField {
     this.chunkCount = this.chunksX * this.chunksY * this.chunksZ;
 
     this.fill = new Uint16Array(this.nx * this.ny * this.nz);
+    // Compactação (0 = solta, 255 = pisada/esteira). Só muda o desenho: serve
+    // para a marca da esteira ficar no chão, como na foto de obra.
+    this.compaction = new Uint8Array(this.nx * this.ny * this.nz);
     this.chunkDirty = new Uint32Array(this.chunkCount);
     this.chunkQueued = new Uint8Array(this.chunkCount);
+  }
+
+  /**
+   * Marca compactação em volta de um ponto (esteira passando).
+   *
+   * Só a célula **de topo** da coluna recebe a marca: é a superfície que se vê.
+   * Devolve quantas células mudaram o suficiente para sujar o chunk.
+   */
+  compactAt(x: number, z: number, radius: number, amount: number): number {
+    const cx = this.cellFromWorldX(x);
+    const cz = this.cellFromWorldZ(z);
+    if (cx < 0 || cz < 0 || cx >= this.nx || cz >= this.nz) return 0;
+    const reach = Math.max(1, Math.round(radius / this.cellSize));
+    let changed = 0;
+    for (let dz = -reach; dz <= reach; dz++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        const gx = cx + dx;
+        const gz = cz + dz;
+        if (gx < 0 || gz < 0 || gx >= this.nx || gz >= this.nz) continue;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        const base = gz * this.ny * this.nx + gx;
+        for (let cy = this.ny - 1; cy >= 0; cy--) {
+          const index = base + cy * this.nx;
+          if (!this.isSolidIndex(index)) continue;
+          const previous = this.compaction[index];
+          if (previous >= 255) break;
+          const next = Math.min(255, previous + amount);
+          this.compaction[index] = next;
+          // Só suja o chunk em degraus: compactar a cada quadro sujaria a fila.
+          if (Math.floor(next / 48) !== Math.floor(previous / 48)) {
+            this.markChunkAtCell(index);
+            changed++;
+          }
+          break;
+        }
+      }
+    }
+    return changed;
+  }
+
+  /** Compactação da célula (0..255). */
+  compactionAt(cx: number, cy: number, cz: number): number {
+    if (cx < 0 || cy < 0 || cz < 0 || cx >= this.nx || cy >= this.ny || cz >= this.nz) return 0;
+    return this.compaction[this.cellIndex(cx, cy, cz)];
   }
 
   // ---------- geometria ----------
@@ -213,27 +262,82 @@ export class SoilField {
    * Deposita volume perto de um ponto do mundo, procurando espaço na própria
    * célula e depois na coluna acima (a terra forma montes). Devolve o que não
    * coube.
+   *
+   * **Escorrega para o lado antes de subir.** A busca começa na célula mais
+   * *baixa* entre a coluna de queda e as 8 vizinhas, desde que não esteja acima
+   * de onde o grão parou (`y + 0,75 célula`). Sem isso, um grão que assentava
+   * numa célula já cheia era empurrado um voxel para cima, e o despejo de 2 m³
+   * levantava agulhas de 5 m em vez de um monte (medido na bancada: altura
+   * batia no topo do mapa com 2 m³ despejados).
    */
   addVolumeNear(x: number, y: number, z: number, volume: number): number {
     let remaining = volume;
     const cx = this.cellFromWorldX(x);
     const cz = this.cellFromWorldZ(z);
-    let cy = this.cellFromWorldY(y);
+    const cy = this.cellFromWorldY(y);
     if (cx < 0 || cz < 0 || cx >= this.nx || cz >= this.nz) return remaining;
-    // Da célula atual até o topo do mapa: sempre existe espaço em cima, então
-    // a terra nunca é "perdida" por falta de lugar (o monte cresce).
-    for (let i = 0; i < this.ny && remaining > 0; i++) {
-      const target = cy + i;
+    if (cy < 0 || cy >= this.ny) return remaining;
+    const ceiling = y + this.cellSize * 0.75;
+
+    // Coluna alvo: a mais baixa das 9 em volta que ainda tenha espaço e não
+    // esteja acima do grão.
+    let targetCx = cx;
+    let targetCy = -1;
+    let targetCz = cz;
+    let bestTop = Infinity;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (nx < 0 || nz < 0 || nx >= this.nx || nz >= this.nz) continue;
+        // Na coluna do grão a busca começa onde ele está; nas vizinhas, na
+        // superfície local (senão a terra de um buraco fundo escorreria para o
+        // chão plano ao lado em vez de encher o buraco).
+        let ty = cy;
+        if (dx !== 0 || dz !== 0) ty = this.topFilledCy(nx, nz);
+        for (let i = 0; i < 3 && ty < this.ny; i++) {
+          if (this.fill[this.cellIndex(nx, ty, nz)] < FILL_MAX) break;
+          ty++;
+        }
+        if (ty >= this.ny) continue;
+        const top = this.cellCenterY(ty) + this.cellSize * 0.5;
+        if (top > ceiling && dx !== 0 && dz !== 0) continue;
+        if (top < bestTop) {
+          bestTop = top;
+          targetCx = nx;
+          targetCy = ty;
+          targetCz = nz;
+        }
+      }
+    }
+    if (targetCy < 0) {
+      // Nenhuma célula livre por perto: mantém a coluna de queda (degrada para
+      // o comportamento antigo em vez de perder volume).
+      targetCx = cx;
+      targetCz = cz;
+      targetCy = cy;
+    }
+    // Enche a célula alvo e, se sobrar, sobe a partir dela.
+    for (let i = 0; i < 6 && remaining > 0; i++) {
+      const target = targetCy + i;
       if (target >= this.ny) break;
-      remaining = this.addVolumeIndex(this.cellIndex(cx, target, cz), remaining);
+      remaining = this.addVolumeIndex(this.cellIndex(targetCx, target, targetCz), remaining);
     }
     // Ainda sobrou? Tenta abaixo (terra caindo em buraco fundo).
     for (let i = 1; i <= 4 && remaining > 0; i++) {
-      const target = cy - i;
+      const target = targetCy - i;
       if (target < 0) break;
-      remaining = this.addVolumeIndex(this.cellIndex(cx, target, cz), remaining);
+      remaining = this.addVolumeIndex(this.cellIndex(targetCx, target, targetCz), remaining);
     }
     return remaining;
+  }
+
+  /** Índice da célula mais alta com qualquer terra na coluna (0 se vazia). */
+  private topFilledCy(cx: number, cz: number): number {
+    for (let cy = this.ny - 1; cy > 0; cy--) {
+      if (this.fill[this.cellIndex(cx, cy, cz)] > 0) return cy;
+    }
+    return 0;
   }
 
   /** Remove volume de uma célula específica (usado pelo teste de conservação). */

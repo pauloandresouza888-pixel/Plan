@@ -312,9 +312,14 @@ console.log('\n=== 6. QUEBRA DE TORRÃO ===');
   const gentle = particles.stats.breaksTotal - breaks0;
   const violentBody = particles.clodBodyAt(0);
   if (violentBody) {
-    // 12 m/s (limitado a 6 m/s pelo teto de velocidade) passa com folga.
+    // O torrão é levantado 2 m e cai a 12 m/s (limitado a 6 m/s pelo teto de
+    // velocidade): a pancada no chão passa com folga do limite. Antes ele era
+    // empurrado parado contra o chão e o solver anulava a velocidade dentro do
+    // mesmo passo — o teste media o contato, não a pancada.
+    const p = violentBody.translation();
+    violentBody.setTranslation({ x: p.x, y: rig.soil.field.surfaceY(p.x, p.z) + 2, z: p.z }, true);
     violentBody.setLinvel({ x: 0, y: -12, z: 0 }, true);
-    run(rig, 3);
+    run(rig, 20);
   }
   const violent = particles.stats.breaksTotal - breaks0 - gentle;
   const volume1 = rig.soil.volume().total;

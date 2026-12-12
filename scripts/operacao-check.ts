@@ -117,6 +117,7 @@ class Rig {
       this.excavator.postStep(DT);
       this.truck.postStep(DT);
       this.soil.update(DT, focus, this.excavator.digTools);
+      this.soil.markTracks(this.excavator.trackContacts(), DT);
       this.excavator.syncVisuals(DT);
     }
   }
@@ -142,6 +143,7 @@ class Rig {
       this.physics.step();
       this.excavator.postStep(DT);
       this.soil.update(DT, focus, this.excavator.digTools);
+      this.soil.markTracks(this.excavator.trackContacts(), DT);
       this.excavator.syncVisuals(DT);
     }
   }
@@ -293,6 +295,23 @@ console.log('\n=== 2. SOLTAR O TOQUE ENCERRA O COMANDO ===');
     'Soltar o joystick zera o comando e freia a máquina',
     Math.abs(command.left) < 0.01 && Math.abs(command.right) < 0.01 && stopped < 0.2,
     `comando ${command.left.toFixed(2)}/${command.right.toFixed(2)} m/s; velocidade ${fast.toFixed(2)} -> ${stopped.toFixed(2)} m/s`,
+  );
+
+  // Marca da esteira: o chão por onde a máquina andou fica compactado (só
+  // desenho — escurece a célula de topo). Antes de andar não há marca.
+  let marked = 0;
+  let markedMax = 0;
+  const field = rig.soil.field;
+  for (let i = 0; i < field.compaction.length; i++) {
+    if (field.compaction[i] > 0) {
+      marked++;
+      markedMax = Math.max(markedMax, field.compaction[i]);
+    }
+  }
+  check(
+    'Esteira deixa marca no chão (compactação)',
+    marked > 20 && markedMax > 60,
+    `${marked} células marcadas, maior marca ${markedMax}/255`,
   );
 
   // Cancelar o toque de um botão de articulação também solta a alavanca.

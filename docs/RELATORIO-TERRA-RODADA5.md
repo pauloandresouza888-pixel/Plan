@@ -105,12 +105,62 @@ caminho é torrão maior e menos grão fino (`clodFraction` para cima) ou corpos
 compostos com juntas — não é ajuste de constante. Fica registrado como
 diferença conhecida, não como "resolvido".
 
+## 3e. Rodada 7: mistura de torrão, terra voando do dente e — o principal — o monte era artefato
+
+Três mudanças de física e uma descoberta que muda a leitura de tudo o que foi
+medido antes.
+
+**1. Mistura mais grossa.** `clodFraction` de 0,18 para **0,45**: quase metade
+dos corpos que a pá solta é torrão (corpo composto de 2–6 esferas), não grão
+redondo. Mesma bancada de 2 m³: **330 corpos, 166 torrões** (antes 255 corpos).
+
+**2. Terra voando do dente para a concha.** `digFlyShare = 0,15`: 15 % do
+volume cortado nasce **no dente** com velocidade rumo ao centro da concha, em vez
+de nascer dentro do volume da concha. É o que a foto mostra: a terra não
+"aparece" na colher, ela é arrancada e jogada para dentro.
+
+**3. Marca de esteira gravada no chão.** `soilField.compactAt` grava
+compactação (0–255) na célula de topo por onde a esteira passou;
+`soilMesh` escurece a célula em até 22 %. `soil.markTracks` roda no laço do
+jogo com os contatos reais das esteiras. Teste novo na bancada de operação:
+**171 células marcadas, marca máxima 255/255** ao andar e girar.
+
+**4. O monte de 0,5 m / 5° era artefato da bancada, não do jogo.** A bancada
+`(a)` despejava os ~330 corpos **num único quadro**, no mesmo ponto: o solver
+resolvia centenas de interpenetrações e explodia o material para os lados. O
+ângulo de repouso medido (5°) e a "lâmina" de 0,50 m não descreviam a física.
+Corrigido em três frentes:
+
+| Correção | O que estava errado | Medida depois |
+| --- | --- | --- |
+| despejo em lotes de 1/60 s, boca espalhando 0,9 m | 330 corpos no mesmo quadro | 2,000 m³ entregues (antes 0,763 m³: o corpo que não cabia no lote era perdido) |
+| `addVolumeNear` escorrega para o vizinho mais baixo antes de subir | grão que assentava em célula cheia era empurrado 1 voxel para cima → **agulhas de 5 m** com 2 m³ | altura 0,50 m, sem agulha; perfil de monte, não de torre |
+| câmera da bancada de imagem aproximada no monte | a 11 m de distância um monte de 0,5 m sumia | `.tmp/monte.png` mostra o monte |
+
+Perfil medido agora (2 m³, mesma mistura de torrão):
+
+| Altura da queda | Raio | Altura | Ângulo de repouso |
+| --- | --- | --- | --- |
+| 2,0 m (bancada antiga) | 2,00 m | 0,50 m | **9°** |
+| 0,8 m (altura de concha basculhando) | 1,70 m | 0,75 m | **22°** |
+
+A diferença entre as duas linhas é física e faz sentido: cair de 2 m chega ao
+chão a 6,3 m/s e espalha; de 0,8 m, a 4 m/s, o material empilha. Mesmo assim
+**22° ainda é menos que os ~30–35° de terra solta real**: grão esférico sem
+coesão e sem resistência ao rolamento escorre. Fica como diferença conhecida.
+
+Números da rodada: `npm run check` **140 testes, 0 falhas**; `check:earth`
+1,057 m³ escavados, 70 grãos (0,39 m³) na concha, sobe 0,51 → 7,87 m com 67
+grãos, despeja 67 → 0, volume 4 215,188 m³ invariante, perdas 0,00 m³;
+`check:operacao` sem junta rompida; 0 NaN.
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
   contato e pedra real precisaria de mapa/asset — o pedido era sem asset externo.
-- **Marcas de esteira** existem como ruído esticado na textura, não são gravadas
-  pelo movimento das esteiras.
+- **Marcas de esteira** agora são gravadas pela passagem real das esteiras
+  (compactação escurecendo a célula de topo), mas são **mancha de célula de
+  0,25 m**, não o desenho de elos da foto.
 - **Monte/pilha**: a forma vem do material físico (grãos e torrões), sem arte
   dedicada de pilha.
 - WebGL, FPS e toque reais continuam **sem medição** neste ambiente: o que há é

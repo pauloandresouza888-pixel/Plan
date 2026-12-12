@@ -363,7 +363,14 @@ export class SoilMesher {
         g = this.dirtG + (this.dirtDarkG - this.dirtG) * t;
         bcol = this.dirtB + (this.dirtDarkB - this.dirtB) * t;
       }
-      const shade = 0.9 + patch * 0.18;
+      // Marca de esteira: a célula compactada fica mais escura e mais "lisa"
+      // (é o que se vê no pátio da foto, a faixa escura por onde a máquina anda).
+      const compacted = this.field.compactionAt(
+        this.field.cellFromWorldX(bx),
+        this.field.cellFromWorldY(by),
+        this.field.cellFromWorldZ(bz),
+      );
+      const shade = (0.9 + patch * 0.18) * (1 - compacted / 255 * 0.22);
       colors.push(r * shade, g * shade, bcol * shade);
 
       // Repetição de ~2,2 m no mundo: mais perto disso o padrão de torrão

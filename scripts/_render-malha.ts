@@ -26,7 +26,8 @@ const field = new SoilField({
 // `MONTE=1` renderiza o monte despejado exportado pelo `bench:terra`
 // (superfície real do campo depois de 2 m³ de terra cair).
 let height = (x: number, z: number): number => 0.35 + 0.22 * Math.sin(x * 0.35) * Math.cos(z * 0.4);
-if (process.env.MONTE === '1') {
+const MONTE = process.env.MONTE === '1';
+if (MONTE) {
   const raw = readFileSync('.tmp/monte-height.json', 'utf8');
   const data = JSON.parse(raw) as { extent: number; steps: number; base: number; grid: number[] };
   const sample = (grid: number[], steps: number, fx: number, fz: number): number => {
@@ -143,8 +144,10 @@ const worldZ = new Float32Array(W * H);
 
 const TOP = process.env.TOP === '1';
 const CLOSE = process.env.CLOSE === '1';
-const eye = TOP ? [-3, 13, 3.0001] : CLOSE ? [4.6, 1.9, 1.6] : [11, 7.5, 11];
-const target = TOP ? [-3, 0.2, 3] : CLOSE ? [2.2, 0.15, -1.0] : [1.2, 0.2, -0.6];
+// MONTE: câmera perto do monte despejado — a 11 m de distância um monte de
+// 0,5 m some no meio do canteiro e a imagem não mostra nada.
+const eye = TOP ? [-3, 13, 3.0001] : CLOSE ? [4.6, 1.9, 1.6] : MONTE ? [3.8, 1.9, 3.2] : [11, 7.5, 11];
+const target = TOP ? [-3, 0.2, 3] : CLOSE ? [2.2, 0.15, -1.0] : MONTE ? [0, 0.3, 0] : [1.2, 0.2, -0.6];
 const fov = (42 * Math.PI) / 180;
 const sub = (a: number[], b: number[]): number[] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: number[], b: number[]): number[] => [

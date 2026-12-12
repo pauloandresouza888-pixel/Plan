@@ -23,7 +23,7 @@ import { SoilField } from './soilField';
 import { SoilChunks } from './soilChunks';
 import { SoilParticles } from './soilParticles';
 import type { DigTool } from '../machines/machine';
-import { FILL_MAX, rebuildsFor, SOIL_CONFIG, sphereVolume } from '../config/terra';
+import { FILL_MAX, radiusForSphereVolume, rebuildsFor, SOIL_CONFIG, sphereVolume } from '../config/terra';
 
 export interface SoilStats {
   grains: number;
@@ -210,6 +210,19 @@ export class SoilSystem {
   }
 
   // ---------- ciclo ----------
+
+  /**
+   * Marca no chão a passagem das esteiras (só desenho: escurece a célula de
+   * topo). Chamado pelo laço do jogo com os pontos de contato das esteiras.
+   */
+  markTracks(points: readonly THREE.Vector3[], dt: number): void {
+    // ~180 marcações por segundo por ponto, saturadas: passar devagar marca
+    // mais que passar rápido.
+    const amount = Math.min(40, 10 + dt * 600);
+    for (const point of points) {
+      this.field.compactAt(point.x, point.z, 0.34, amount);
+    }
+  }
 
   update(dt: number, focus: THREE.Vector3, tools: readonly DigTool[]): void {
     this.dugCells.length = 0;
@@ -537,13 +550,33 @@ export class SoilSystem {
   private emitMaterial(volume: number, cellIndex: number, tool: DigTool): void {
     const field = this.field;
     const body = tool.body;
-    const clodShare = volume * SOIL_CONFIG.clodFraction;
-    this.clodAcc += clodShare;
-    this.grainAcc += volume - clodShare;
 
     const cellX = field.cellCenterX(field.cellX(cellIndex));
     const cellY = field.cellCenterY(field.cellY(cellIndex));
     const cellZ = field.cellCenterZ(field.cellZ(cellIndex));
+
+    // Uma parte nasce no dente e **voa** para a concha: é o que se vê na pá
+    // entrando na terra. O resto já nasce dentro (garante que carrega).
+    let remaining = volume;
+    const flyVolume = volume * SOIL_CONFIG.digFlyShare;
+    if (flyVolume > 1e-6) {
+      const radius = radiusForSphereVolume(flyVolume);
+      let dx = this.center.x - cellX;
+      let dy = this.center.y - cellY;
+      let dz = this.center.z - cellZ;
+      const distance = Math.hypot(dx, dy, dz) || 1;
+      const speed = 1.6 + Math.min(2.4, distance * 1.1);
+      dx = (dx / distance) * speed;
+      dy = (dy / distance) * speed + 1.6;
+      dz = (dz / distance) * speed;
+      if (this.particles.spawnGrain(cellX, cellY, cellZ, dx, dy, dz, radius)) {
+        remaining = volume - flyVolume;
+      }
+    }
+
+    const clodShare = remaining * SOIL_CONFIG.clodFraction;
+    this.clodAcc += clodShare;
+    this.grainAcc += remaining - clodShare;
 
     // Da célula para o espaço local da concha, preso dentro do volume interno.
     this.spawnPos.set(cellX, cellY, cellZ).applyMatrix4(this.inv);

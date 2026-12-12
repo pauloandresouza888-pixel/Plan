@@ -107,25 +107,72 @@ async function makeWorld(seed: number, withExcavator: boolean): Promise<World> {
   return { physics, terrain, soil, excavator, step, dispose: () => (soil.dispose(), excavator?.dispose()) };
 }
 
-/** Despeja um volume de grãos de uma altura fixa sobre um ponto. */
-function pour(world: World, volume: number, x: number, z: number, height: number, seed: number): { created: number; volume: number } {
+/**
+ * Despeja um volume de grãos de uma altura fixa sobre um ponto.
+ *
+ * O despejo é servido em **lotes ao longo do tempo**, não de uma vez: jogar os
+ * ~330 corpos num único quadro faz o solver resolver centenas de
+ * interpenetrações no mesmo ponto e o monte "explode" para os lados (era daí
+ * que vinha o ângulo de repouso de 5°, um artefato). Aqui a terra cai em 240
+ * lotes de 1/60 s, com a boca espalhando `spread` metros — o mesmo que a concha
+ * basculhando por alguns segundos.
+ */
+function pour(
+  world: World,
+  volume: number,
+  x: number,
+  z: number,
+  height: number,
+  seed: number,
+  spread = 0.9,
+  batches = 240,
+): { created: number; volume: number; clods: number } {
   const particles = world.soil.particles;
   const rng = new Rng(seed);
   let left = volume;
   let created = 0;
+  let clods = 0;
   const start = volume;
-  for (let guard = 0; guard < 4000 && left > 0.004; guard++) {
-    const r = SOIL_CONFIG.grainRadiusMin + rng.next() * (SOIL_CONFIG.grainRadiusMax - SOIL_CONFIG.grainRadiusMin);
-    // volume do corpo = esfera do raio físico (desenho = colisor = volume)
-    const v = sphereVolume(r * SOIL_CONFIG.grainVisualScale);
-    if (v > left) break;
-    const ground = world.terrain.heightAt(x, z);
-    if (particles.spawnGrain(x + (rng.next() - 0.5) * 0.6, ground + height + rng.next() * 0.3, z + (rng.next() - 0.5) * 0.6, 0, -0.5, 0, r)) {
-      created++;
-      left -= v;
+  // O lote tem o tamanho de um punhado de terra, e o que sobra de um lote passa
+  // para o seguinte (`carry`) — senão o corpo que não coube no lote é perdido e
+  // o despejo entrega bem menos que o volume pedido.
+  const batchVolume = volume / batches;
+  let carry = 0;
+  for (let b = 0; b < batches * 8 && left > 0.004; b++) {
+    let inBatch = batchVolume + carry;
+    for (let guard = 0; guard < 400 && inBatch > 0.0005; guard++) {
+      const r = SOIL_CONFIG.grainRadiusMin + rng.next() * (SOIL_CONFIG.grainRadiusMax - SOIL_CONFIG.grainRadiusMin);
+      // volume do corpo = esfera do raio físico (desenho = colisor = volume)
+      const v = sphereVolume(r * SOIL_CONFIG.grainVisualScale);
+      const ground = world.terrain.heightAt(x, z);
+      const px = x + (rng.next() - 0.5) * spread;
+      const py = ground + height + rng.next() * 0.3;
+      const pz = z + (rng.next() - 0.5) * spread;
+      // Mistura real: a mesma fração de torrão que a pá produz (clodFraction).
+      const asClod = rng.next() < SOIL_CONFIG.clodFraction && v >= SOIL_CONFIG.clodMinVolume;
+      if (asClod) {
+        const clodVolume = Math.min(v * 3, SOIL_CONFIG.clodMaxVolume);
+        if (particles.spawnClod(px, py, pz, 0, -0.5, 0, clodVolume)) {
+          created++;
+          clods++;
+          left -= clodVolume;
+          inBatch -= clodVolume;
+          continue;
+        }
+      }
+      if (particles.spawnGrain(px, py, pz, 0, -0.5, 0, r)) {
+        created++;
+        left -= v;
+        inBatch -= v;
+        continue;
+      }
+      // Orçamento de partículas cheio: espera assentar e volta no próximo lote.
+      break;
     }
+    carry = inBatch;
+    world.step(1);
   }
-  return { created, volume: start - left };
+  return { created, volume: start - left, clods };
 }
 
 /**
@@ -282,7 +329,7 @@ function stillInside(ex: Excavator, soil: SoilSystem, marked: Set<unknown>): num
   }
   say('\n=== (a) MONTE DESPEJADO DE 2,0 m — bancada ===');
   say(
-    `  ${poured.created} grãos (${poured.volume.toFixed(3)} m³) · monte: raio ${shape.radius.toFixed(2)} m · altura ${shape.height.toFixed(2)} m · ângulo de repouso ${shape.angle.toFixed(0)}° · ${shape.samples} amostras`,
+    `  ${poured.created} corpos (${poured.clods} torrões) · ${poured.volume.toFixed(3)} m³ · monte: raio ${shape.radius.toFixed(2)} m · altura ${shape.height.toFixed(2)} m · ângulo de repouso ${shape.angle.toFixed(0)}° · ${shape.samples} amostras`,
   );
   say(`  volume ${v0.total.toFixed(4)} -> ${v1.total.toFixed(4)} m³ · erro ${((err / poured.volume) * 100).toFixed(3)} % do despejado`);
   const visual = world.soil.particles.visualStats;
@@ -290,6 +337,24 @@ function stillInside(ex: Excavator, soil: SoilSystem, marked: Set<unknown>): num
     `  poeira: ${visual.puffsTotal} nuvens levantadas · pico ${visual.puffsMax} vivas · ` +
       `sombra de contato: pico ${visual.shadowsMax} grãos`,
   );
+  world.dispose();
+}
+
+// ------------------------------------------------- (a2) monte da altura da concha
+{
+  // A mesma terra despejada de 0,8 m (altura de uma concha basculhando) — a
+  // comparação com 2,0 m mostra o quanto a queda livre espalha o material.
+  const world = await makeWorld(22, false);
+  world.step(30);
+  const base = thicknessMap(world, 0, 0, 2.6);
+  const poured = pour(world, 2.0, 0, 0, 0.8, 778);
+  world.step(600);
+  const shape = pileShape(base, thicknessMap(world, 0, 0, 2.6));
+  say('\n=== (a2) MONTE DESPEJADO DE 0,8 m (altura da concha) ===');
+  say(
+    `  ${poured.created} corpos (${poured.clods} torrões) · ${poured.volume.toFixed(3)} m³ · monte: raio ${shape.radius.toFixed(2)} m · altura ${shape.height.toFixed(2)} m · ângulo de repouso ${shape.angle.toFixed(0)}° · ${shape.samples} amostras`,
+  );
+  out.monteBaixo = { ...shape, graos: poured.created, volume: poured.volume };
   world.dispose();
 }
 

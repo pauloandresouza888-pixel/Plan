@@ -101,6 +101,12 @@ export interface SoilConfig {
   readonly angularDamping: number;
   /** Fração do volume escavado que sai como torrão (0..1). */
   readonly clodFraction: number;
+  /**
+   * Fração do material cortado que nasce **no dente**, voando para a concha
+   * (0..1). O resto já nasce dentro da concha. Sem isso a terra aparece dentro
+   * da pá sem trajeto nenhum.
+   */
+  readonly digFlyShare: number;
   /** Volume máximo de um torrão (m³). Acima disso sai mais de um torrão. */
   readonly clodMaxVolume: number;
   /** Quantidade de esferas por torrão. */
@@ -189,7 +195,8 @@ export const SOIL_CONFIG: SoilConfig = {
   angularDamping: 0.5,
 
   /** Fração de torrões no material escavado (o resto é terra fina). */
-  clodFraction: 0.18,
+  clodFraction: 0.45,
+  digFlyShare: 0.15,
   /**
    * Torrões pequenos e coesos: no máximo 0,0045 m³ (≈ 20 cm de diâmetro
    * equivalente, somando 3–4 esferas). Antes o teto era 0,03 m³ e o medido na

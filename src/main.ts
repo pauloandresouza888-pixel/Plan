@@ -284,7 +284,11 @@ async function bootstrap(): Promise<void> {
       for (const id of MACHINE_IDS) machines[id].postStep(dt);
 
       // Terra: escava com a concha, move partículas e reconstrói chunks sujos.
-      if (soil) soil.update(dt, soilFocus, excavator.digTools);
+      if (soil) {
+        soil.update(dt, soilFocus, excavator.digTools);
+        // Marca da esteira no chão (compactação só visual).
+        soil.markTracks(excavator.trackContacts(), dt);
+      }
 
       for (const id of MACHINE_IDS) {
         const engine = machines[id].engine;
