@@ -22,6 +22,7 @@ import { SOIL_CONFIG } from '../config/terra';
 import { Piston } from './piston';
 import { COLORS } from '../render/palette';
 import { meshBox, meshCylinder, place } from '../render/shapes';
+import { scoopShellGeometry } from '../render/scoop';
 
 // Forças com folga para carregar terra: uma concha cheia (0,4 m³ de solo úmido)
 // pesa ~800 kg a 6 m da torre, o que dá ~50 kN·m de momento na lança. Com os
@@ -208,6 +209,71 @@ export class Excavator extends Machine {
       place(meshCylinder(0.26, 0.26, 0.68, 8, darkMetal), baseMesh, 1.05, 0.32, i * 1.2, { z: Math.PI / 2 });
       place(meshCylinder(0.26, 0.26, 0.68, 8, darkMetal), baseMesh, -1.05, 0.32, i * 1.2, { z: Math.PI / 2 });
     }
+    // **Sapatas**: a esteira de verdade é um colar de sapatas com garras, não
+    // um bloco liso. São dois InstancedMesh (um por lado) — 40 sapatas cada,
+    // desenho só, nenhuma física. Sem isso a base lê como "caixa preta".
+    {
+      const HALF_LEN = 1.55;
+      // Raio de **colocação** um pouco maior que o do colar: a sapata fica
+      // para fora da esteira (metade dentro não aparece no desenho).
+      const R = 0.475;
+      const perimeter = 4 * HALF_LEN + 2 * Math.PI * R;
+      const COUNT = 44;
+      const shoe = new THREE.BoxGeometry(0.74, 0.07, 0.16);
+      const shoes = new THREE.InstancedMesh(shoe, darkMetal, COUNT * 2);
+      shoes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      shoes.castShadow = true;
+      shoes.frustumCulled = false;
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const p = new THREE.Vector3();
+      const one = new THREE.Vector3(1, 1, 1);
+      const euler = new THREE.Euler();
+      for (let side = 0; side < 2; side++) {
+        const x = side === 0 ? 1.05 : -1.05;
+        for (let i = 0; i < COUNT; i++) {
+          // Anda pelo contorno do colar: retas em cima/embaixo + arcos nas pontas.
+          let t = (i / COUNT) * perimeter;
+          let z: number;
+          let y: number;
+          let angle: number;
+          const straight = 2 * HALF_LEN;
+          if (t < straight) {
+            z = -HALF_LEN + t;
+            y = R;
+            angle = 0;
+          } else if ((t -= straight) < Math.PI * R) {
+            const a = t / R;
+            z = HALF_LEN + R * Math.sin(a);
+            y = R * Math.cos(a);
+            angle = a;
+          } else if ((t -= Math.PI * R) < straight) {
+            z = HALF_LEN - t;
+            y = -R;
+            angle = Math.PI;
+          } else {
+            t -= straight;
+            const a = Math.PI + t / R;
+            z = -HALF_LEN + R * Math.sin(a);
+            y = R * Math.cos(a);
+            angle = a;
+          }
+          euler.set(angle, 0, 0);
+          q.setFromEuler(euler);
+          p.set(x, y, z);
+          m.compose(p, q, one);
+          shoes.setMatrixAt(side * COUNT + i, m);
+        }
+      }
+      shoes.instanceMatrix.needsUpdate = true;
+      baseMesh.add(shoes);
+      // Rodas-guia grandes nas pontas (roda motriz e tensor), visíveis de lado.
+      for (const side of [-1, 1]) {
+        for (const end of [-1, 1]) {
+          place(meshCylinder(0.3, 0.3, 0.18, 10, darkMetal), baseMesh, side * 1.05, 0, end * 1.55, { z: Math.PI / 2 });
+        }
+      }
+    }
     this.addPart({
       id: 'base',
       labelKey: 'base',
@@ -242,6 +308,8 @@ export class Excavator extends Machine {
     place(meshBox(1.0, 1.15, 1.25, 0.12, bodyMat), upperMesh, 0.62, 0.72, -0.55);
     place(meshBox(0.9, 0.72, 0.06, 0.03, glass), upperMesh, 0.62, 0.86, -1.19);
     place(meshBox(0.06, 0.6, 0.9, 0.03, glass), upperMesh, 0.15, 0.86, -0.5);
+    // Caçamba do operador: vidro na frente e na lateral, com montante.
+    place(meshBox(0.05, 0.62, 0.05, 0.01, steel), upperMesh, 0.2, 0.86, -0.95);
     // Capô do motor e contrapeso.
     place(meshBox(1.5, 0.55, 1.2, 0.12, bodyDark), upperMesh, -0.55, 0.5, 0.65);
     place(meshBox(2.3, 0.75, 0.5, 0.1, bodyDark), upperMesh, 0, 0.15, 1.42);
@@ -400,44 +468,40 @@ export class Excavator extends Machine {
     }
     const bucketMat = this.newMaterial(COLORS.bucket);
     const bucketMesh = new THREE.Group();
-    // Casca (visual) com as mesmas medidas dos colisores: dá para ver a terra
-    // dentro da concha.
-    place(meshBox(fx * 2, BUCKET_FLOOR, fz * 2, 0.03, bucketMat), bucketMesh, 0, -fy + BUCKET_FLOOR / 2, 0);
-    place(meshBox(wall, fy * 2, fz * 2, 0.02, bucketMat), bucketMesh, -fx + wall / 2, 0, 0);
-    place(meshBox(wall, fy * 2, fz * 2, 0.02, bucketMat), bucketMesh, fx - wall / 2, 0, 0);
-    place(meshBox(fx * 2, fy * 2, wall, 0.02, bucketMat), bucketMesh, 0, 0, -fz + wall / 2);
-    // Borda de corte e dentes na boca da concha (lado da máquina, +z).
-    place(meshBox(fx * 2, 0.12, 0.12, 0.02, boomDark), bucketMesh, 0, -fy + 0.02, fz - 0.05);
-    for (let i = -1; i <= 1; i++) {
-      place(meshBox(0.14, 0.14, 0.16, 0.02, boomDark), bucketMesh, i * 0.32, -fy - 0.02, fz + 0.03);
+    // Casca curva (visual) no mesmo envelope dos colisores: a chapa sai da
+    // borda de corte, desce pelo fundo e vira parede traseira. É o que faz a
+    // caçamba parecer caçamba e não caixote — e a terra aparece dentro dela
+    // porque o cesto é aberto em cima.
+    const shell = new THREE.Mesh(
+      scoopShellGeometry({
+        halfX: fx,
+        radiusZ: fz + 0.1,
+        radiusY: fy,
+        centerZ: -fz + 0.1,
+        centerY: -fy,
+        sweep: Math.PI * 0.52,
+        thickness: 0.045,
+      }),
+      bucketMat,
+    );
+    shell.castShadow = true;
+    shell.receiveShadow = true;
+    bucketMesh.add(shell);
+    // Borda de corte (lâmina) + suportes dos dentes.
+    place(meshBox(fx * 2, 0.1, 0.12, 0.02, boomDark), bucketMesh, 0, -fy + 0.02, fz - 0.02);
+    // 5 dentes afiados, como numa caçamba de obra (antes eram 3 caixinhas).
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 0.24;
+      const adapter = meshBox(0.09, 0.1, 0.09, 0.015, boomDark);
+      place(adapter, bucketMesh, x, -fy - 0.02, fz + 0.02);
+      const tooth = meshCylinder(0.012, 0.05, 0.2, 4, boomDark);
+      place(tooth, bucketMesh, x, -fy - 0.06, fz + 0.16, { x: Math.PI / 2 });
     }
-    // Lama nos dentes: a foto mostra a boca da concha suja de terra. São 22
-    // grumos presos à borda de corte, que aparecem escavando e caem sozinhos
-    // quando a concha para. É **desenho** (não tem massa nem colisão): a terra
-    // de verdade continua sendo os grãos e os voxels.
-    {
-      const dirtMat = new THREE.MeshPhongMaterial({ color: 0x5c4230, shininess: 3 });
-      const lumpGeo = new THREE.IcosahedronGeometry(0.05, 0);
-      const COUNT = 22;
-      const coating = new THREE.InstancedMesh(lumpGeo, dirtMat, COUNT);
-      coating.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      coating.castShadow = true;
-      coating.frustumCulled = false;
-      coating.visible = false;
-      coating.name = 'bucket-coating';
-      bucketMesh.add(coating);
-      this.coatingMesh = coating;
-      for (let i = 0; i < COUNT; i++) {
-        const t = i / (COUNT - 1);
-        this.coatingSeeds.push({
-          x: (t - 0.5) * fx * 1.7 + Math.sin(i * 2.3) * 0.04,
-          y: -fy + 0.02 + Math.abs(Math.sin(i * 1.7)) * 0.1,
-          z: fz + 0.02 + Math.sin(i * 3.1) * 0.025,
-          s: 0.55 + Math.abs(Math.sin(i * 1.1)) * 0.95,
-          r: i * 0.7,
-        });
-      }
+    // Orelhas da articulação (onde o pistão da caçamba encosta) e reforços.
+    for (const side of [-1, 1]) {
+      place(meshBox(0.06, 0.26, 0.3, 0.02, boomDark), bucketMesh, side * (fx - 0.03), fy * 0.55, -fz * 0.55);
     }
+    place(meshCylinder(0.05, 0.05, fx * 2 + 0.08, 8, steel), bucketMesh, 0, fy * 0.82, -fz * 0.62, { z: Math.PI / 2 });
 
     this.addPart({
       id: 'bucket',

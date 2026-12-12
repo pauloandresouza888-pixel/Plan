@@ -253,6 +253,34 @@ Números de física seguem os da rodada 9 (mesmo campo, mesma mistura): mediana 
 3 sementes, raio 1,80 m, altura 0,75 m, **22°** de repouso no despejo de 2,0 m e
 17–24° no de 0,8 m.
 
+## 3i. Rodada 11: modelo da escavadeira e da concha (e um renderizador para ver)
+
+Mexer no modelo sem enxergar é desenhar no escuro — e aqui não há WebGL. Então o
+primeiro passo foi construir a bancada `scripts/_render-maquina.ts`: ela monta a
+máquina **com os mesmos construtores do jogo** e rasteriza na CPU (z-buffer,
+normal, cor do material, inclusive `InstancedMesh`), gerando
+`.tmp/maquina.png`. É o equivalente de `_render-malha` para a máquina, e foi o
+que revelou o resto.
+
+O que mudou no modelo (tudo **desenho**: colisores, massas e juntas intactos,
+142 testes seguem passando):
+
+| Peça | Antes | Agora |
+| --- | --- | --- |
+| Caçamba | caixa de chapas retas (fundo + 2 laterais + traseira) | **chapa curva** varrida em elipse (`src/render/scoop.ts`): sai da borda de corte, vira fundo e sobe como parede traseira, com espessura de 4,5 cm e o cesto aberto em cima |
+| Dentes | 3 caixinhas | **5 dentes** cônicos com adaptador, na borda de corte |
+| Articulação | nada | orelhas da caçamba e pino transversal (onde o pistão encosta) |
+| Esteiras | bloco liso de 3,8 m | **colar de 44 sapatas** por lado (InstancedMesh, com garra) + rodas-guia nas pontas |
+| Cabine | caixa de vidro | montante de aço na quina do vidro |
+
+O envelope visual continua dentro do colisor (a casca curva usa os mesmos
+`fx/fy/fz` da física), então o que se vê é o que colide.
+
+Limite honesto: a bancada mostra forma e proporção, **não** material — não há
+reflexo, sombra própria nem oclusão; o amarelo é chapado. A comparação com a
+foto ainda falha em: textura de pintura gasta, adesivos, amassados, mangueiras
+aparentes e o desenho fino da sapata.
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
