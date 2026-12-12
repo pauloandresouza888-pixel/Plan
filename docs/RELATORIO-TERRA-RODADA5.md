@@ -281,6 +281,19 @@ reflexo, sombra própria nem oclusão; o amarelo é chapado. A comparação com 
 foto ainda falha em: textura de pintura gasta, adesivos, amassados, mangueiras
 aparentes e o desenho fino da sapata.
 
+## 3j. Rodada 12: sapata em perfil e detalhes de convés
+
+- **Sapata da esteira em perfil**: a garra deixou de ser uma caixinha e virou um
+  perfil 2D (chapa + dente) extrudado na largura (44 por lado). É o que dá a
+  serrilha que se vê nas pontas da esteira na imagem de bancada.
+- **Convés**: corrimão na lateral da cabine (2 montantes + barra), giroflex no
+  teto e degrau de acesso.
+
+Tudo desenho; física intacta (142 testes, 0 falhas). O que **não** foi feito e
+fica registrado: mangueiras hidráulicas aparentes (precisam seguir o curso dos
+pistões e seriam o próximo passo), pintura gasta/adesivos, amassados e o
+sombreamento com oclusão que a foto tem e a bancada CPU não simula.
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de

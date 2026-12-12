@@ -219,7 +219,21 @@ export class Excavator extends Machine {
       const R = 0.475;
       const perimeter = 4 * HALF_LEN + 2 * Math.PI * R;
       const COUNT = 44;
-      const shoe = new THREE.BoxGeometry(0.74, 0.07, 0.16);
+      // Perfil da sapata: chapa + garra em relevo (o "dente" da esteira). É um
+      // perfil 2D extrudado na largura — antes era uma caixinha lisa.
+      const profile = new THREE.Shape();
+      profile.moveTo(-0.09, -0.03);
+      profile.lineTo(0.09, -0.03);
+      profile.lineTo(0.09, 0.03);
+      profile.lineTo(0.03, 0.03);
+      profile.lineTo(0.02, 0.075);
+      profile.lineTo(-0.02, 0.075);
+      profile.lineTo(-0.03, 0.03);
+      profile.lineTo(-0.09, 0.03);
+      profile.closePath();
+      const shoe = new THREE.ExtrudeGeometry(profile, { depth: 0.74, bevelEnabled: false, steps: 1 });
+      shoe.translate(0, 0, -0.37);
+      shoe.rotateY(Math.PI / 2);
       const shoes = new THREE.InstancedMesh(shoe, darkMetal, COUNT * 2);
       shoes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       shoes.castShadow = true;
@@ -314,6 +328,14 @@ export class Excavator extends Machine {
     place(meshBox(1.5, 0.55, 1.2, 0.12, bodyDark), upperMesh, -0.55, 0.5, 0.65);
     place(meshBox(2.3, 0.75, 0.5, 0.1, bodyDark), upperMesh, 0, 0.15, 1.42);
     place(meshBox(0.12, 0.9, 0.12, 0.03, steel), upperMesh, -1.0, 0.9, 1.1);
+    // Detalhes de convés: corrimão na lateral da cabine, giroflex e degrau.
+    // São os itens que fazem a silhueta ler como máquina de obra na foto.
+    for (const z of [-1.05, -0.45]) {
+      place(meshBox(0.04, 0.42, 0.04, 0.01, steel), upperMesh, 1.16, 1.02, z);
+    }
+    place(meshBox(0.04, 0.04, 0.72, 0.01, steel), upperMesh, 1.16, 1.22, -0.75);
+    place(meshCylinder(0.07, 0.08, 0.16, 8, bodyDark), upperMesh, 0.62, 1.3, -0.95);
+    place(meshBox(0.5, 0.05, 0.3, 0.01, steel), upperMesh, 1.05, 0.22, 0.35);
     // Base do pivô da lança.
     place(meshBox(0.7, 0.55, 0.6, 0.08, bodyDark), upperMesh, 0, 0.62, -1.0);
     this.addPart({
