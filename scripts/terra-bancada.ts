@@ -17,6 +17,7 @@
  * Rodar: npm run bench:terra          (texto)
  *        npm run bench:terra -- --json (JSON para comparar antes/depois)
  */
+import { writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { Physics } from '../src/physics/physics';
 import { Terrain } from '../src/world/terrain';
@@ -254,16 +255,41 @@ function stillInside(ex: Excavator, soil: SoilSystem, marked: Set<unknown>): num
   const v0 = world.soil.volume();
   const base = thicknessMap(world, 0, 0, 2.6);
   const poured = pour(world, 2.0, 0, 0, 2.0, 777);
-  world.step(600);
+  world.step(90);
+
+  world.step(510);
   const shape = pileShape(base, thicknessMap(world, 0, 0, 2.6));
   const v1 = world.soil.volume();
   const err = Math.abs(v1.total - v0.total - poured.volume);
   out.monte = { ...shape, graos: poured.created, volume: poured.volume, erroVolume: err, erroRelativo: err / poured.volume };
+
+  // Exporta a superfície do monte para a bancada de imagem (`_render-malha`).
+  {
+    const grid: number[] = [];
+    const extent = 3.2;
+    const steps = 64;
+    for (let j = 0; j <= steps; j++) {
+      for (let i = 0; i <= steps; i++) {
+        const x = -extent + (2 * extent * i) / steps;
+        const z = -extent + (2 * extent * j) / steps;
+        grid.push(Number(world.soil.field.surfaceY(x, z).toFixed(3)));
+      }
+    }
+    writeFileSync(
+      '.tmp/monte-height.json',
+      JSON.stringify({ extent, steps, base: world.terrain.heightAt?.(0, 0) ?? 0, grid }),
+    );
+  }
   say('\n=== (a) MONTE DESPEJADO DE 2,0 m — bancada ===');
   say(
     `  ${poured.created} grãos (${poured.volume.toFixed(3)} m³) · monte: raio ${shape.radius.toFixed(2)} m · altura ${shape.height.toFixed(2)} m · ângulo de repouso ${shape.angle.toFixed(0)}° · ${shape.samples} amostras`,
   );
   say(`  volume ${v0.total.toFixed(4)} -> ${v1.total.toFixed(4)} m³ · erro ${((err / poured.volume) * 100).toFixed(3)} % do despejado`);
+  const visual = world.soil.particles.visualStats;
+  say(
+    `  poeira: ${visual.puffsTotal} nuvens levantadas · pico ${visual.puffsMax} vivas · ` +
+      `sombra de contato: pico ${visual.shadowsMax} grãos`,
+  );
   world.dispose();
 }
 

@@ -24,6 +24,7 @@ import { RAPIER, type Physics, type RigidBody } from '../physics/physics';
 import { SOIL_GROUPS } from '../physics/collisionGroups';
 import { COLORS } from '../render/palette';
 import { getSoilTextures } from '../render/soilTexture';
+import { DustAndShadows } from './dust';
 import type { Rng } from '../core/rng';
 import { radiusForSphereVolume, SOIL_CONFIG, sphereVolume } from '../config/terra';
 import type { DigTool } from '../machines/machine';
@@ -145,6 +146,8 @@ export class SoilParticles {
   private readonly zoneQuat = new THREE.Quaternion();
   private readonly zoneOffset = new THREE.Vector3();
   private readonly grainTint = new THREE.Color();
+  private readonly visuals: DustAndShadows;
+  private readonly shadowList: number[] = [];
 
   readonly stats: SoilParticleStats = {
     grains: 0,
@@ -201,9 +204,17 @@ export class SoilParticles {
     this.clodMesh.name = 'torroes';
 
     scene.add(this.grainMesh, this.clodMesh);
+
+    // Poeira e sombra de contato: só desenho, não entram na física nem no volume.
+    this.visuals = new DustAndShadows(scene, GRAIN_CAPACITY);
   }
 
   // ---------- estado ----------
+
+  /** Contadores de poeira/sombra (bancada: provar que existe e que é limitado). */
+  get visualStats(): { puffs: number; puffsTotal: number; puffsMax: number; shadows: number; shadowsMax: number } {
+    return this.visuals.stats;
+  }
 
   get grainCount(): number {
     return this.grains.length;
@@ -432,7 +443,7 @@ export class SoilParticles {
     this.updateClods(dt);
     this.cullOutOfBounds();
     this.enforceBudget(focus);
-    this.syncInstances();
+    this.syncInstances(dt);
 
     this.stats.grains = this.grains.length;
     this.stats.clods = this.clods.length;
@@ -601,6 +612,8 @@ export class SoilParticles {
   private settleBody(body: RigidBody, x: number, y: number, z: number, volume: number): void {
     this.ccdActive.delete(body.handle);
     this.physics.removeBody(body);
+    // terra assentando levanta pó (não é todo grão: senão vira fumaça)
+    if (this.visuals.chance(0.18)) this.visuals.puff(x, y, z, Math.min(1, volume / 0.01));
     const leftover = this.field.addVolumeNear(x, y, z, volume);
     // Sem espaço (caso extremo de monte até o topo do mapa): conta como perda.
     if (leftover > 0) {
@@ -706,7 +719,7 @@ export class SoilParticles {
 
   // ---------- desenho ----------
 
-  private syncInstances(): void {
+  private syncInstances(dt: number): void {
     let grains = 0;
     for (const grain of this.grains) {
       if (grains >= GRAIN_CAPACITY) break;
@@ -746,6 +759,28 @@ export class SoilParticles {
     }
     this.clodMesh.count = clodInstances;
     this.clodMesh.instanceMatrix.needsUpdate = true;
+
+    // ---- sombra de contato (só perto do chão) ----
+    const shadows = this.shadowList;
+    shadows.length = 0;
+    for (const grain of this.grains) {
+      const t = grain.body.translation();
+      const ground = this.field.surfaceY(t.x, t.z);
+      const heightAbove = t.y - ground;
+      if (heightAbove > grain.radius * 2.5 || heightAbove < -grain.radius * 4) continue;
+      const fade = Math.max(0, 1 - Math.max(0, heightAbove) / (grain.radius * 2.5));
+      shadows.push(t.x, t.z, grain.radius * (1.9 + fade * 0.9) * fade);
+    }
+    for (const clod of this.clods) {
+      const t = clod.body.translation();
+      const ground = this.field.surfaceY(t.x, t.z);
+      const biggest = clod.spheres.reduce((max, sphere) => Math.max(max, sphere.r), 0);
+      const heightAbove = t.y - ground;
+      if (heightAbove > biggest * 2.5) continue;
+      const fade = Math.max(0, 1 - Math.max(0, heightAbove) / (biggest * 2.5));
+      shadows.push(t.x, t.z, biggest * (2.0 + fade) * fade);
+    }
+    this.visuals.update(dt, shadows, (x, z) => this.field.surfaceY(x, z));
   }
 
   // ---------- manutenção ----------
@@ -771,6 +806,7 @@ export class SoilParticles {
     this.clodMaterial.dispose();
     this.grainMesh.removeFromParent();
     this.clodMesh.removeFromParent();
+    this.visuals.dispose();
   }
 }
 

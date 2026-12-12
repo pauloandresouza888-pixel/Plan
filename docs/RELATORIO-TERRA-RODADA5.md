@@ -71,6 +71,40 @@ enganava o julgamento):
   (barycêntrica) em vez de uma aproximação fixa — foi o que revelou que a
   primeira versão estava clara demais.
 
+## 3c. Terceira passada: poeira e sombra de contato
+
+Duas coisas que a foto tem e o jogo não tinha:
+
+- **Poeira** (`src/world/dust.ts`): nuvem de esferas de baixa contagem, nascida
+  quando a terra cai/assenta. Medido na bancada: **44 nuvens** no despejo de
+  2 m³, **pico de 21 vivas** com teto de 26 (não vira fumaça).
+- **Sombra de contato**: disco com alfa radial embaixo de cada grão/torrão que
+  está perto do chão (o projeto não tem SSAO). Medido: **pico de 237 sombras**
+  no mesmo despejo.
+
+O sorteio do desenho usa gerador **próprio** (`nextRandom`): se ele consumisse o
+RNG da terra, mudaria o resultado da física — foi o que aconteceu na primeira
+tentativa (1 quebra de torrão "do nada" no teste).
+
+## 3d. Experimento: monte com perfil de monte (não deu)
+
+A foto mostra pilha cônica. Medido no projeto, 2 m³ despejados viram uma lâmina
+de **0,50 m de altura, raio 2,50 m, ângulo de repouso 7°**. Tentei quatro
+caminhos, todos medidos, todos revertidos:
+
+| Tentativa | Ângulo | Efeito colateral medido |
+| --- | --- | --- |
+| atrito do grão 0,35 → 0,9 (média) | 6° | concha parava de despejar (91 → 118 grãos) |
+| atrito 0,6 | — | despejo parcial (159 → 98), concha não subia |
+| assentamento mais rápido (1,5 → 0,8 s) | 8° | despejo pior (0 grãos) |
+| grão que bate no chão vira voxel na hora | 1° | monte ainda mais raso |
+
+Conclusão honesta: com grãos esféricos e sem **coesão** (o Rapier não tem
+coesão entre corpos), terra solta escorre. Para chegar ao perfil da foto o
+caminho é torrão maior e menos grão fino (`clodFraction` para cima) ou corpos
+compostos com juntas — não é ajuste de constante. Fica registrado como
+diferença conhecida, não como "resolvido".
+
 ## 4. O que ainda não é igual à foto
 
 - **Não é varredura**: é textura procedural. Torrão de 1–2 cm com sombra de
@@ -83,8 +117,8 @@ enganava o julgamento):
   CPU da textura (~110 ms uma vez) e da malha (~1 ms por chunk).
 - A foto tem **sombra de contato** de torrão (contato do grão com o chão) e
   oclusão; sem SSAO/contato por partícula, o grão fica "colado" no chão.
-- Despejo em **penca contínua** com poeira: hoje a terra sai como grãos
-  independentes, sem poeira (nenhum sistema de partículas finas existe).
+- Despejo em **penca contínua**: hoje sai como grãos independentes (com poeira
+  por cima), não como um fluxo coeso.
 
 ## 5. Números da rodada (mantidos)
 

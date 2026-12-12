@@ -10,6 +10,7 @@
  *      node .tmp/render.mjs        → .tmp/terra.png
  */
 import { deflateSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
 import { writeFileSync } from 'node:fs';
 import { SoilField } from '../src/world/soilField';
 import { SoilMesher } from '../src/world/soilMesh';
@@ -22,7 +23,34 @@ const field = new SoilField({
   depthCells: SOIL_CONFIG.depthCells,
   originY: SOIL_CONFIG.originY,
 });
-const height = (x: number, z: number): number => 0.35 + 0.22 * Math.sin(x * 0.35) * Math.cos(z * 0.4);
+// `MONTE=1` renderiza o monte despejado exportado pelo `bench:terra`
+// (superfície real do campo depois de 2 m³ de terra cair).
+let height = (x: number, z: number): number => 0.35 + 0.22 * Math.sin(x * 0.35) * Math.cos(z * 0.4);
+if (process.env.MONTE === '1') {
+  const raw = readFileSync('.tmp/monte-height.json', 'utf8');
+  const data = JSON.parse(raw) as { extent: number; steps: number; base: number; grid: number[] };
+  const sample = (grid: number[], steps: number, fx: number, fz: number): number => {
+    const x = Math.max(0, Math.min(steps, fx * steps));
+    const z = Math.max(0, Math.min(steps, fz * steps));
+    const x0 = Math.floor(x);
+    const z0 = Math.floor(z);
+    const x1 = Math.min(steps, x0 + 1);
+    const z1 = Math.min(steps, z0 + 1);
+    const sx = x - x0;
+    const sz = z - z0;
+    const a = grid[z0 * (steps + 1) + x0];
+    const b = grid[z0 * (steps + 1) + x1];
+    const c = grid[z1 * (steps + 1) + x0];
+    const d = grid[z1 * (steps + 1) + x1];
+    return (a * (1 - sx) + b * sx) * (1 - sz) + (c * (1 - sx) + d * sx) * sz;
+  };
+  height = (x: number, z: number): number => {
+    const fx = (x + data.extent) / (2 * data.extent);
+    const fz = (z + data.extent) / (2 * data.extent);
+    if (fx < 0 || fx > 1 || fz < 0 || fz > 1) return 0.35;
+    return Math.max(0.02, sample(data.grid, data.steps, fx, fz));
+  };
+}
 field.fillFromHeight(height);
 
 // mordida da concha: varre a "caixa da concha" por um arco, como o corte real
@@ -61,7 +89,7 @@ const distToSegment = (px: number, py: number, pz: number, a: number[], b: numbe
   return Math.hypot(dx, dy, dz);
 };
 
-for (let cz = 0; cz < field.nz; cz++) {
+for (let cz = 0; cz < field.nz && process.env.MONTE !== '1'; cz++) {
   for (let cy = 0; cy < field.ny; cy++) {
     for (let cx = 0; cx < field.nx; cx++) {
       const index = field.cellIndex(cx, cy, cz);
