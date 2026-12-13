@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#15282a" />
+    <title>Na Margem do Sossego</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="game" class="opening" aria-label="Na Margem do Sossego">
+      <canvas width="1440" height="810" aria-label="Rio e capivara"></canvas>
+      <div id="brand">
+        Na Margem<br /><span><em>do</em> Sossego</span>
+      </div>
+      <div id="stick" aria-label="Andar ou remar"><b></b></div>
+      <div id="alert" hidden>!</div>
+      <nav>
+        <button id="sound" aria-label="Ativar som"></button
+        ><button id="help" aria-label="Como jogar"></button
+        ><button id="full" aria-label="Tela cheia"></button>
+      </nav>
+      <button disabled id="play" class="gold">
+        <svg viewBox="0 0 16 16">
+          <path
+            fill="currentColor"
+            d="M3 1h3v2h3v2h3v2h2v2h-2v2H9v2H6v2H3z"
+          /></svg
+        >Jogar
+      </button>
+      <div id="hud" hidden>
+        <button id="menu" aria-label="Menu"></button
+        ><button id="album" aria-label="Álbum"></button
+        ><button id="weather" aria-label="Mudar clima"></button>
+        <button id="boat" aria-label="Bote a remo"></button
+        ><button id="zoom" aria-label="Aproximar câmera" hidden></button>
+      </div>
+      <div id="tip" aria-live="polite"></div>
+      <section id="veil" hidden>
+        <article role="dialog" aria-modal="true" aria-labelledby="heading">
+          <button id="close" aria-label="Fechar">×</button>
+          <h1 id="heading"></h1>
+          <div id="content"></div>
+        </article>
+      </section>
+    </main>
+
+    <script src="game.js"></script>
+    <script src="river.js"></script>
+    <script type="module" src="world.js"></script>
+  </body>
+</html>
